@@ -4032,7 +4032,7 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
             </div>
           </div>
         ):(
-          <div key={ph.id}>
+          <div key={ph.id} style={ph.steps.length>=5?{gridColumn:"1 / -1"}:undefined}>
             <div style={{display:"flex",alignItems:"center",gap:9,marginBottom:10}}>
               <div style={{width:4,height:15,borderRadius:2,background:ph.color}}/>
               <div style={{fontSize:13,fontWeight:800,color:C.navy}}>{ph.label}</div>
@@ -4045,7 +4045,7 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
                   <div onClick={()=>setFilterPhase(active?"all":s.step)} style={{...card,border:`1px solid ${active?ph.color:C.border}`,borderTop:`3px solid ${ph.color}`,padding:"12px 14px 11px",display:"flex",flexDirection:"column",gap:9,cursor:"pointer",boxShadow:active?`0 0 0 1.5px ${ph.color}, 0 6px 16px rgba(10,22,40,.08)`:card.boxShadow,transition:"all .12s"}}>
                     <div style={{width:30,height:30,borderRadius:8,background:ph.bg,color:ph.color,display:"flex",alignItems:"center",justifyContent:"center"}}>{PHASE_ICONS[ph.id]}</div>
                     <div>
-                      <div style={{fontSize:9.5,fontWeight:700,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.04em",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",marginBottom:3}}>{s.label}</div>
+                      <div style={{fontSize:9.5,fontWeight:700,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.04em",lineHeight:1.25,minHeight:24,marginBottom:3}}>{s.label}</div>
                       <div style={{fontSize:21,fontWeight:800,color:count?C.navy:"#C3CCDA",lineHeight:1}}>{count}</div>
                     </div>
                   </div>
