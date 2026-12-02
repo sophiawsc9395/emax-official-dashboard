@@ -113,7 +113,7 @@ function getVisibleSteps(order){
   // — Chailease doesn't require the physical signed-agreement handoff
   // through HQ that Aeon/JCL do.
   const base=[1,...(isReady?[]:[2,3]),4,5,6,7,8,9,...(isChailease?[]:[10,11]),12,13];
-  return STEPS.filter(s=>base.includes(s.step)).map(s=>stepForOrder(order,s.step));
+  return STEPS.filter(s=>base.includes(s.step)).flatMap(s=>{const d=stepForOrder(order,s.step);return s.step===9&&isChailease?[d,PORTAL_STEP]:[d];});
 }
 
 // Returns the "next" step number for a given order. Uses "first sequence
@@ -1114,7 +1114,7 @@ function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,ema
     {hist.cancelledDate&&<div style={{marginBottom:2,color:"#DC2626",fontWeight:700}}>Supplier Cancelled — {fDate(hist.cancelledDate)}{hist.reversedTo?` · Returned to ${getStep(hist.reversedTo)?.label||"New Order Request"}`:""}</div>}
     {hist.remark&&<div style={{marginBottom:2,color:C.textMid}}>Remark: {hist.remark}</div>}
     {hist.invoiceNo&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>Invoice: {hist.invoiceNo}</div>}
-    {hist.claimSentDate&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>{order.merchant==="Chailease"?"Collection Proof Uploaded to Chailease Portal Date":"Claim Sent Out to Merchant Date"}: {fDate(hist.claimSentDate)}</div>}
+    {hist.claimSentDate&&order.merchant!=="Chailease"&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>Claim Sent Out to Merchant Date: {fDate(hist.claimSentDate)}</div>}
     {hist.consignmentNo&&<div style={{marginBottom:2,color:C.textMid}}>Consignment Note No.: {hist.consignmentNo}</div>}
     {hist.stockTransferNo&&<div style={{marginBottom:2,color:C.textMid}}>Stock Transfer No.: {hist.stockTransferNo}</div>}
     {hist.imei&&<div style={{marginBottom:2,color:C.textMid}}>IMEI: {hist.imei}</div>}
@@ -1166,10 +1166,11 @@ function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,ema
   return<div>
     {visSteps.map((s,i)=>{
     const isAutoReady=isReady&&s.step===2;
-    const done=cur>s.step||isAutoReady;
-    const active=cur===s.step&&!isAutoReady;
+    const isPortalNode=s.step===PORTAL_KEY;
+    const done=isPortalNode?cur>=12:(cur>s.step||isAutoReady);
+    const active=isPortalNode?isPortalPending(order):(cur===s.step&&!isAutoReady);
     const myEmailTL=(email||"").toLowerCase();
-    const histEntries=(order.history||[]).map((h,idx)=>({h,idx})).filter(({h})=>h.step===s.step&&(!h.visibleTo||h.visibleTo.map(e=>e.toLowerCase()).includes(myEmailTL)));
+    const histEntries=(order.history||[]).map((h,idx)=>({h,idx})).filter(({h})=>!isPortalNode&&h.step===s.step&&(!h.visibleTo||h.visibleTo.map(e=>e.toLowerCase()).includes(myEmailTL)));
     const ph=getPhase(s.step),showPh=ph&&ph.id!==lastPh;
     if(ph)lastPh=ph.id;
     return<div key={s.step}>
@@ -1177,7 +1178,7 @@ function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,ema
       <div style={{display:"flex",position:"relative"}}>
         {i<visSteps.length-1&&<div style={{position:"absolute",left:11,top:24,width:1,height:"calc(100% + 2px)",background:done?C.navy+"30":C.border,zIndex:0}}/>}
         <div style={{flexShrink:0,width:22,height:22,borderRadius:"50%",background:done?C.navy:active?C.blue:C.surface,border:`2px solid ${done?C.navy:active?C.blue:C.border}`,display:"flex",alignItems:"center",justifyContent:"center",zIndex:1,marginRight:10,marginTop:1,color:"#fff",transition:"all .2s"}}>
-          {done?Ic.check:active?<div style={{width:6,height:6,borderRadius:"50%",background:"#fff"}}/>:<span style={{fontSize:8,fontWeight:700,color:C.textLight}}>{s.step}</span>}
+          {done?Ic.check:active?<div style={{width:6,height:6,borderRadius:"50%",background:"#fff"}}/>:<span style={{fontSize:8,fontWeight:700,color:C.textLight}}>{isPortalNode?"•":s.step}</span>}
         </div>
         <div style={{flex:1,paddingBottom:i<visSteps.length-1?11:0,paddingTop:1}}>
           <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
@@ -1187,6 +1188,8 @@ function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,ema
             {histEntries.length>1&&<span style={{background:C.surface,color:C.textLight,padding:"1px 7px",borderRadius:4,fontSize:9,fontWeight:600,border:`1px solid ${C.border}`}}>{histEntries.length} updates</span>}
           </div>
           {histEntries.map(({h,idx},hi)=><div key={hi}>{renderEntry(h,idx,s,hi===histEntries.length-1&&histEntries.length>1)}</div>)}
+          {isPortalNode&&done&&order.claimSentDate&&<div style={{marginTop:3,fontSize:11,color:C.navy,fontWeight:600}}>Collection Proof Uploaded to Chailease Portal Date: {fDate(order.claimSentDate)}</div>}
+          {isPortalNode&&active&&<div style={{marginTop:3,fontSize:11,color:C.textLight,fontStyle:"italic"}}>Waiting for CCM team to upload the collection proof to the Chailease portal.</div>}
           {s.step===2&&!isAutoReady&&order.step>=2&&<TrackingNumberEditor order={order} onUpdate={onUpdate} canEdit={canManageTracking}/>}
           {s.step===12&&order.merchantRejected&&canSeeMerchantRejection&&<div style={{marginTop:4,background:"#FEF2F2",borderRadius:7,padding:"6px 10px",border:"1px solid #FECACA",fontSize:11,color:"#DC2626"}}>
             <div style={{marginBottom:3,fontSize:9,fontWeight:700,color:"#DC2626",textTransform:"uppercase",letterSpacing:"0.04em"}}>Merchant Rejected — {fDate(order.merchantRejectedDate)}</div>
