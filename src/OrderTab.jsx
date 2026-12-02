@@ -1102,7 +1102,7 @@ function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,ema
     {hist.cancelledDate&&<div style={{marginBottom:2,color:"#DC2626",fontWeight:700}}>Supplier Cancelled — {fDate(hist.cancelledDate)}{hist.reversedTo?` · Returned to ${getStep(hist.reversedTo)?.label||"New Order Request"}`:""}</div>}
     {hist.remark&&<div style={{marginBottom:2,color:C.textMid}}>Remark: {hist.remark}</div>}
     {hist.invoiceNo&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>Invoice: {hist.invoiceNo}</div>}
-    {hist.claimSentDate&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>Claim Sent Out to Merchant Date: {fDate(hist.claimSentDate)}</div>}
+    {hist.claimSentDate&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>{order.merchant==="Chailease"?"Collection Proof Uploaded to Chailease Portal Date":"Claim Sent Out to Merchant Date"}: {fDate(hist.claimSentDate)}</div>}
     {hist.consignmentNo&&<div style={{marginBottom:2,color:C.textMid}}>Consignment Note No.: {hist.consignmentNo}</div>}
     {hist.stockTransferNo&&<div style={{marginBottom:2,color:C.textMid}}>Stock Transfer No.: {hist.stockTransferNo}</div>}
     {hist.imei&&<div style={{marginBottom:2,color:C.textMid}}>IMEI: {hist.imei}</div>}
@@ -1737,7 +1737,7 @@ function ActionPanel({order,isAdmin,onUpdate,allOrders,forceViewOnly=false,order
       <div style={card}>
         <SecHdr icon={Ic.checkCircle}>Claim Released</SecHdr>
         <div style={{padding:"14px 16px"}}>
-          <div style={{fontSize:12,marginBottom:8}}><span style={{color:C.textLight,fontWeight:600}}>Claim Sent: </span>{fDate(order.claimSentDate)}</div>
+          <div style={{fontSize:12,marginBottom:8}}><span style={{color:C.textLight,fontWeight:600}}>{order.merchant==="Chailease"?"Proof Uploaded to Portal: ":"Claim Sent: "}</span>{fDate(order.claimSentDate)}</div>
           <div style={{fontSize:12,marginBottom:8}}><span style={{color:C.textLight,fontWeight:600}}>Knock-off Date: </span>{fDate(order.knockOffDate)}</div>
           {order.knockOffAmount&&<div style={{fontSize:12,marginBottom:order.merchant==="Aeon"?8:12}}><span style={{color:C.textLight,fontWeight:600}}>Knock-off Amount: </span>{fRM(order.knockOffAmount)}</div>}
           {order.merchant==="Aeon"&&<div style={{fontSize:12,marginBottom:12}}><span style={{color:C.textLight,fontWeight:600}}>First Monthly Installment Knock-off Date: </span>{fDate(order.firstInstallmentKnockOffDate)}</div>}
@@ -1791,7 +1791,7 @@ function ActionPanel({order,isAdmin,onUpdate,allOrders,forceViewOnly=false,order
       setSaving(false);
       return;
     }
-    const h={step:nextDef.step,date:nowDate(),time:nowTime(),note:nextDef.label,remark:remark||undefined,imei:nextDef.needsTransferNumbers&&imei.trim()?imei.trim():undefined,invoiceNo:invoiceNo||undefined,orderDate:nextDef.needsOrderDate?orderDate:undefined,supplierName:nextDef.needsOrderDate&&supplierName?supplierName:undefined,poNumber:nextDef.needsOrderDate&&poNumber?poNumber:undefined,platformOrderId:nextDef.needsOrderDate&&platformOrderId?platformOrderId:undefined,purchaserName:nextDef.needsOrderDate&&purchaserName?purchaserName:undefined,actualPrice:nextDef.needsOrderDate&&actualPrice?actualPrice:undefined,consignmentNo:nextDef.needsTransferNumbers?consignmentNo:nextDef.needsClaimInfo?claimConsignmentNo:undefined,stockTransferNo:nextDef.needsTransferNumbers?stockTransferNo:undefined,claimSentDate:nextDef.needsClaimInfo?claimSentDate:undefined,knockOffDate:nextDef.needsKnockOff?knockOffDate:undefined,knockOffAmount:nextDef.needsKnockOff&&knockOffAmount?knockOffAmount:undefined,files:Object.keys(rf).length?rf:undefined,...(nextDef.needsVerification?{collectionChecked:collection,paymentChecked:payment,verificationRemark:verRemark||undefined,upfrontPaymentDate:upfrontDate,monthlyInstallment:upfrontMonthly,paymentProofAmount:!isCash?paymentProofAmount:undefined,totalDue:isCash?calcCashDue(order):upfront.total,totalUpfrontPayment:isCash?undefined:upfront.total+upfrontMonthlyDue,paymentMethod:payMethod,...(isShortPaymentPending(order)?{secondPaymentDate,secondPayMethod,secondPaymentAmount}:{})}:{})};
+    const h={step:nextDef.step,date:nowDate(),time:nowTime(),note:nextDef.label,remark:remark||undefined,imei:nextDef.needsTransferNumbers&&imei.trim()?imei.trim():undefined,invoiceNo:invoiceNo||undefined,orderDate:nextDef.needsOrderDate?orderDate:undefined,supplierName:nextDef.needsOrderDate&&supplierName?supplierName:undefined,poNumber:nextDef.needsOrderDate&&poNumber?poNumber:undefined,platformOrderId:nextDef.needsOrderDate&&platformOrderId?platformOrderId:undefined,purchaserName:nextDef.needsOrderDate&&purchaserName?purchaserName:undefined,actualPrice:nextDef.needsOrderDate&&actualPrice?actualPrice:undefined,consignmentNo:nextDef.needsTransferNumbers?consignmentNo:nextDef.needsClaimInfo&&order.merchant!=="Chailease"?claimConsignmentNo:undefined,stockTransferNo:nextDef.needsTransferNumbers?stockTransferNo:undefined,claimSentDate:nextDef.needsClaimInfo?claimSentDate:undefined,knockOffDate:nextDef.needsKnockOff?knockOffDate:undefined,knockOffAmount:nextDef.needsKnockOff&&knockOffAmount?knockOffAmount:undefined,files:Object.keys(rf).length?rf:undefined,...(nextDef.needsVerification?{collectionChecked:collection,paymentChecked:payment,verificationRemark:verRemark||undefined,upfrontPaymentDate:upfrontDate,monthlyInstallment:upfrontMonthly,paymentProofAmount:!isCash?paymentProofAmount:undefined,totalDue:isCash?calcCashDue(order):upfront.total,totalUpfrontPayment:isCash?undefined:upfront.total+upfrontMonthlyDue,paymentMethod:payMethod,...(isShortPaymentPending(order)?{secondPaymentDate,secondPayMethod,secondPaymentAmount}:{})}:{})};
     // For a cash order, verifying the balance payment (this same
     // needsVerification form, at step 9 "Collection Verified") is the last
     // thing anyone needs to do — there's no merchant claim to submit
@@ -1805,7 +1805,7 @@ function ActionPanel({order,isAdmin,onUpdate,allOrders,forceViewOnly=false,order
     if(nextDef.step===2&&remark)updated.adminRemark=remark;
     if(nextDef.needsOrderDate){updated.orderDate=orderDate;if(supplierName)updated.supplierName=supplierName;if(poNumber)updated.poNumber=poNumber;if(platformOrderId)updated.platformOrderId=platformOrderId;if(purchaserName)updated.purchaserName=purchaserName;if(actualPrice)updated.actualPrice=actualPrice;}
     if(nextDef.needsTransferNumbers){updated.consignmentNo=consignmentNo;updated.stockTransferNo=stockTransferNo;updated.imei=imei.trim();}
-    if(nextDef.needsClaimInfo){updated.claimSentDate=claimSentDate;updated.consignmentNo=claimConsignmentNo;}
+    if(nextDef.needsClaimInfo){updated.claimSentDate=claimSentDate;if(order.merchant!=="Chailease")updated.consignmentNo=claimConsignmentNo;}
     if(nextDef.needsKnockOff){updated.knockOffDate=knockOffDate;if(knockOffAmount)updated.knockOffAmount=knockOffAmount;}
     if(nextDef.needsInvoiceNo)updated.invoiceNo=invoiceNo;
     // Denormalized onto the header (not just history) because the alert
@@ -1820,7 +1820,7 @@ function ActionPanel({order,isAdmin,onUpdate,allOrders,forceViewOnly=false,order
     if(nextDef.needsOrderDate&&isAdmin&&(!orderDate||!supplierName.trim()||!poNumber.trim()||!platformOrderId.trim()||!purchaserName.trim()||!(parseFloat(actualPrice)>0)||!files.purchaseProof))return false;
     if(nextDef.needsInvoiceNo&&isAdmin&&!invoiceNo.trim())return false;
     if(nextDef.needsTransferNumbers&&branchOk&&(!consignmentNo.trim()||!stockTransferNo.trim()||!imei.trim()))return false;
-    if(nextDef.needsClaimInfo&&isAdmin&&(!claimSentDate||!claimConsignmentNo.trim()))return false;
+    if(nextDef.needsClaimInfo&&isAdmin&&(!claimSentDate||(order.merchant!=="Chailease"&&!claimConsignmentNo.trim())))return false;
     if(nextDef.needsKnockOff&&isAdmin&&!knockOffDate)return false;
     if(nextDef.needsVerification&&!isAdmin)return false;
     if(nextDef.needsVerification&&isAdmin){
@@ -1954,7 +1954,10 @@ function ActionPanel({order,isAdmin,onUpdate,allOrders,forceViewOnly=false,order
           <div><L req>Stock Transfer Number</L><I value={stockTransferNo} onChange={e=>setStockTransferNo(e.target.value)} placeholder="Stock transfer no…" style={!stockTransferNo.trim()?{borderColor:"#FECACA"}:{}}/></div>
           <div style={{gridColumn:"1 / -1"}}><L req>IMEI Number</L><I value={imei} onChange={e=>setImei(e.target.value)} placeholder="IMEI number…" style={!imei.trim()?{borderColor:"#FECACA"}:{}}/></div>
         </div>}
-        {nextDef.needsClaimInfo&&isAdmin&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
+        {nextDef.needsClaimInfo&&isAdmin&&order.merchant==="Chailease"&&<div style={{marginBottom:12}}>
+          <L req>Collection Proof Uploaded to Chailease Portal Date</L><I type="date" value={claimSentDate} onChange={e=>setClaimSentDate(e.target.value)}/>
+        </div>}
+        {nextDef.needsClaimInfo&&isAdmin&&order.merchant!=="Chailease"&&<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12}}>
           <div><L req>Claim Sent Out to Merchant Date</L><I type="date" value={claimSentDate} onChange={e=>setClaimSentDate(e.target.value)}/></div>
           <div><L req>Consignment Note No.</L><I value={claimConsignmentNo} onChange={e=>setClaimConsignmentNo(e.target.value)} placeholder="Consignment note no…" style={!claimConsignmentNo.trim()?{borderColor:"#FECACA"}:{}}/></div>
         </div>}
