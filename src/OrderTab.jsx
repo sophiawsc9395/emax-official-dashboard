@@ -3994,7 +3994,7 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
         read left-to-right as a row on a wide screen, so no rail is needed
         for the sequence to still be legible). */}
     <div style={{marginBottom:20}}>
-      <div style={isMobile?undefined:{display:"grid",gridTemplateColumns:"repeat(2,1fr)",gap:18,alignItems:"start",marginBottom:20}}>{/* fixed 2 phases per row on desktop */}
+      <div style={isMobile?undefined:{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:18,alignItems:"start",marginBottom:20}}>{/* 4-column track on desktop; each phase spans as many columns as it has cards (max 4) */}
       {groupedPhases.map(ph=>{
         const phaseTotal=ph.steps.reduce((sum,s)=>sum+(stepCounts[s.step]||0),0);
         return isMobile?(
@@ -4032,7 +4032,7 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
             </div>
           </div>
         ):(
-          <div key={ph.id} style={ph.steps.length>=5?{gridColumn:"1 / -1"}:undefined}>
+          <div key={ph.id} style={{gridColumn:`span ${Math.min(ph.steps.length,4)}`,minWidth:0}}>
             <div style={{display:"flex",alignItems:"center",gap:9,marginBottom:10}}>
               <div style={{width:4,height:15,borderRadius:2,background:ph.color}}/>
               <div style={{fontSize:13,fontWeight:800,color:C.navy}}>{ph.label}</div>
