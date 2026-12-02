@@ -113,7 +113,7 @@ function getVisibleSteps(order){
   // — Chailease doesn't require the physical signed-agreement handoff
   // through HQ that Aeon/JCL do.
   const base=[1,...(isReady?[]:[2,3]),4,5,6,7,8,9,...(isChailease?[]:[10,11]),12,13];
-  return STEPS.filter(s=>base.includes(s.step));
+  return STEPS.filter(s=>base.includes(s.step)).map(s=>stepForOrder(order,s.step));
 }
 
 // Returns the "next" step number for a given order. Uses "first sequence
@@ -181,6 +181,16 @@ const nowDate=()=>new Date().toISOString().split("T")[0];
 const nowTime=()=>{const d=new Date();return`${String(d.getHours()).padStart(2,"0")}:${String(d.getMinutes()).padStart(2,"0")}`;};
 const fDT=(date,time)=>date?(time?`${fDate(date)} ${time}`:fDate(date)):"—";
 const getStep=n=>STEPS.find(s=>s.step===n)||STEPS[0];
+// Chailease has no agreement steps, so after Collection Verified (billing)
+// the CCM team (emaxjcl) uploads the customer's phone collection proof to the
+// Chailease portal and clicks Claim Submitted (step 12). Those waiting orders
+// get their own "Chailease Portal Submission" step card (a virtual card —
+// the order's real step number stays 9 until she confirms, so every step-based
+// query/report keeps working).
+const PORTAL_KEY="chaileasePortal";
+const PORTAL_STEP={step:PORTAL_KEY,label:"Chailease Portal Submission",desc:"CCM team uploads the customer phone collection proof to the Chailease portal.",who:"admin",phase:"billing"};
+const CHAILEASE_PORTAL_STEP={desc:"CCM team uploads the customer phone collection proof to the Chailease portal and records the date."};
+const stepForOrder=(order,n)=>{const d=getStep(n);return n===12&&order?.merchant==="Chailease"?{...d,...CHAILEASE_PORTAL_STEP}:d;};
 const getPhase=step=>PHASES.find(p=>p.steps.includes(step));
 const shortId=id=>id?("ORD-"+String(id).slice(-6).toUpperCase()):"";
 // Reads a picked File, compresses it if it's an image, and UPLOADS it to
@@ -321,6 +331,8 @@ function isPendingBranchAction(order){
   const last=(order.history||[]).filter(h=>h.issueItems||h.checklistItems).slice(-1)[0];
   return!!(last&&last.issueItems);
 }
+const isPortalPending=o=>!!o&&o.merchant==="Chailease"&&o.orderType!=="cash"&&o.step===9&&!o.cancelled&&!isShortPaymentPending(o);
+const matchesStepFilter=(o,fp)=>fp===PORTAL_KEY?isPortalPending(o):(o.step===fp&&!(fp===9&&isPortalPending(o)));
 function isShortPaymentPending(order){
   if(order.step!==8)return false;
   if(order.shortPaymentPending!==undefined)return!!order.shortPaymentPending;
@@ -1635,7 +1647,7 @@ function ActionPanel({order,isAdmin,onUpdate,allOrders,forceViewOnly=false,order
   const step=order.step;
   const isCash=order.orderType==="cash";
   const nextStepN=nextStepNum(order);
-  const nextDef=nextStepN?getStep(nextStepN):null;
+  const nextDef=nextStepN?stepForOrder(order,nextStepN):null;
   // "Reject by Merchant" is restricted to Billing role, Super Admin, and
   // Manager/Boss Viewer — NOT Knock-off/Purchase/Stock, even though every
   // order-system role passes isAdmin=true uniformly from order-main.jsx.
@@ -1708,7 +1720,7 @@ function ActionPanel({order,isAdmin,onUpdate,allOrders,forceViewOnly=false,order
       <div style={{padding:"14px 16px"}}>
         {nextDef?<>
           <div style={{fontSize:12,color:C.textMid,marginBottom:6}}>{nextDef.desc}</div>
-          <div style={{fontSize:11,color:C.textLight,fontStyle:"italic"}}>Waiting for {stepRoleLabel(nextDef.step,nextDef.who)} to process this step.</div>
+          <div style={{fontSize:11,color:C.textLight,fontStyle:"italic"}}>Waiting for {order.merchant==="Chailease"&&nextDef.step===12?"CCM team":stepRoleLabel(nextDef.step,nextDef.who)} to process this step.</div>
         </>:<div style={{fontSize:12,color:C.textLight,fontStyle:"italic"}}>No further action pending on this order.</div>}
       </div>
     </div>;
@@ -1989,7 +2001,7 @@ function ActionPanel({order,isAdmin,onUpdate,allOrders,forceViewOnly=false,order
       </>}
     </ActionBox>
     {step===2&&isAdmin&&<DBtn onClick={async()=>{const reason=prompt("Reason for supplier cancellation (optional):")||"";if(!confirm("Mark this order as Supplier Cancelled and return it to New Order Request?"))return;setSaving(true);const cd=nowDate();const h={step:2,date:nowDate(),time:nowTime(),note:"Supplier Cancelled",cancelledDate:cd,remark:reason||undefined,reversedTo:1};await onUpdate({...order,step:1,history:[...(order.history||[]),h]});setSaving(false);}} style={{width:"100%",justifyContent:"center"}}>{Ic.x} Supplier Cancelled Order</DBtn>}
-    {step===9&&isAdmin&&(!showShortPayment
+    {step===9&&isAdmin&&(!orderPermissions||orderPermissions.adminSteps==="all"||orderPermissions.adminSteps.includes(9))&&(!showShortPayment
       ?<DBtn onClick={()=>setShowShortPayment(true)} style={{width:"100%",justifyContent:"center"}}>{Ic.rotate} Short Payment</DBtn>
       :<div style={card}>
         <SecHdr icon={Ic.rotate}><span style={{color:"#DC2626"}}>Short Payment — Return to Collection</span></SecHdr>
@@ -2116,6 +2128,9 @@ function OrderDetail({order,branchMeta,onUpdate,onEdit,onDelete,onBack,isAdmin,a
   const forceViewOnly = orderPermissions && orderPermissions.adminSteps!=="all" && (()=>{
     const nextStepN=nextStepNum(order);
     const relevantStep=nextStepN!=null?nextStepN:order.step;
+    // Chailease: the step after Collection Verified belongs to the CCM team
+    // only (not Billing), so Billing is view-only there.
+    if(order.merchant==="Chailease"&&relevantStep===12)return !orderPermissions.chaileaseClaimSubmit;
     return !orderPermissions.adminSteps.includes(relevantStep);
   })();
   // View-only viewer (emaxjcl@gmail.com) with one narrow exception: on a
@@ -3145,7 +3160,7 @@ const OrderListVirtualized=memo(function OrderListVirtualized({orders:ordersProp
     // completed action). What's actually pending right now is described by
     // the NEXT step's definition, not the current one.
     const nextStepN=nextStepNum(o);
-    const nextDef=nextStepN?getStep(nextStepN):null;
+    const nextDef=nextStepN?stepForOrder(o,nextStepN):null;
     const whoText=nextDef?.who==="admin"?"Admin":(nextDef?.who==="branch"||nextDef?.who==="both")?"Branch":"";
     const detailText=(!o.cancelled&&o.step!==14&&nextDef&&whoText)?`Waiting for ${whoText} to process: ${nextDef.desc}`:s.desc;
     // Branch Order vs Pickup Order — only meaningful from a branch viewer's
@@ -3814,7 +3829,7 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
   // Stock, Purchase, and Sophia — everyone else's search behaves exactly
   // as before.
   const canSearchPurchasePrice=["emaxstock@gmail.com","emaxpurchase@gmail.com",SOPHIA_EMAIL].includes((email||"").toLowerCase());
-  const filtered=useMemo(()=>(viewingCancelled?cancelledOrders:viewingCompleted?completedOrders:activeOrders).filter(o=>((viewingCompleted||viewingCancelled)||(viewingMerchantRejected?(o.step===12&&o.merchantRejected&&!o.resubmittedDate&&!o.knockOffDate):(filterPhase==="all"||o.step===filterPhase)))&&(filterBranch==="ALL"||o.branch===filterBranch)&&(filterAgent==="ALL"||(o.salesAgentName||o.salesAgentId||"—")===filterAgent)&&matchesMerchant(o,filterMerchant)&&(!search||[o.customerName,o.phoneModel,o.agreementNumber,o.invoiceNo,canSearchPurchasePrice&&o.actualPrice,canSearchPurchasePrice&&o.platformOrderId].some(v=>v?.toString().toLowerCase().includes(search.toLowerCase())))).sort((a,b)=>b.id-a.id),[viewingCompleted,viewingCancelled,viewingMerchantRejected,completedOrders,cancelledOrders,activeOrders,filterPhase,filterBranch,filterAgent,filterMerchant,search,canSearchPurchasePrice]);
+  const filtered=useMemo(()=>(viewingCancelled?cancelledOrders:viewingCompleted?completedOrders:activeOrders).filter(o=>((viewingCompleted||viewingCancelled)||(viewingMerchantRejected?(o.step===12&&o.merchantRejected&&!o.resubmittedDate&&!o.knockOffDate):(filterPhase==="all"||matchesStepFilter(o,filterPhase))))&&(filterBranch==="ALL"||o.branch===filterBranch)&&(filterAgent==="ALL"||(o.salesAgentName||o.salesAgentId||"—")===filterAgent)&&matchesMerchant(o,filterMerchant)&&(!search||[o.customerName,o.phoneModel,o.agreementNumber,o.invoiceNo,canSearchPurchasePrice&&o.actualPrice,canSearchPurchasePrice&&o.platformOrderId].some(v=>v?.toString().toLowerCase().includes(search.toLowerCase())))).sort((a,b)=>b.id-a.id),[viewingCompleted,viewingCancelled,viewingMerchantRejected,completedOrders,cancelledOrders,activeOrders,filterPhase,filterBranch,filterAgent,filterMerchant,search,canSearchPurchasePrice]);
   // Separate from the main order list above on purpose — the regular list
   // stays predictable for everyone (only matches customer/model/agreement/
   // invoice, same as always), while this handles the Sophia-only payment-
@@ -3834,15 +3849,15 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
       // all for a payment that was never actually collected yet.
       const hasRealPayment=o.orderType==="cash"?!!o.depositPaymentDate:!!o.lastVerification?.upfrontPaymentDate;
       if(!hasRealPayment)return false;
-      return((viewingCompleted||viewingCancelled)||(viewingMerchantRejected?(o.step===12&&o.merchantRejected&&!o.resubmittedDate&&!o.knockOffDate):(filterPhase==="all"||o.step===filterPhase)))&&(filterBranch==="ALL"||o.branch===filterBranch)&&(filterAgent==="ALL"||(o.salesAgentName||o.salesAgentId||"—")===filterAgent)&&[o.customerName,o.phoneModel,o.agreementNumber,o.invoiceNo,o.lastVerification?.paymentProofAmount,o.lastVerification?.secondPaymentAmount,o.lastVerification?.totalUpfrontPayment,o.lastVerification?.monthlyInstallment,o.orderType!=="cash"&&calcUpfront(o).total,o.lastVerification?.upfrontPaymentDate,o.lastVerification?.upfrontPaymentDate&&fDate(o.lastVerification.upfrontPaymentDate),o.lastVerification?.verificationRemark].some(v=>v?.toString().toLowerCase().includes(paymentSearch.toLowerCase()));
+      return((viewingCompleted||viewingCancelled)||(viewingMerchantRejected?(o.step===12&&o.merchantRejected&&!o.resubmittedDate&&!o.knockOffDate):(filterPhase==="all"||matchesStepFilter(o,filterPhase))))&&(filterBranch==="ALL"||o.branch===filterBranch)&&(filterAgent==="ALL"||(o.salesAgentName||o.salesAgentId||"—")===filterAgent)&&[o.customerName,o.phoneModel,o.agreementNumber,o.invoiceNo,o.lastVerification?.paymentProofAmount,o.lastVerification?.secondPaymentAmount,o.lastVerification?.totalUpfrontPayment,o.lastVerification?.monthlyInstallment,o.orderType!=="cash"&&calcUpfront(o).total,o.lastVerification?.upfrontPaymentDate,o.lastVerification?.upfrontPaymentDate&&fDate(o.lastVerification.upfrontPaymentDate),o.lastVerification?.verificationRemark].some(v=>v?.toString().toLowerCase().includes(paymentSearch.toLowerCase()));
     });
   },[viewingCompleted,viewingCancelled,viewingMerchantRejected,completedOrders,cancelledOrders,activeOrders,filterPhase,filterBranch,filterAgent,paymentSearch,isSophia]);
-  const stepCounts=useMemo(()=>STEPS.filter(s=>s.step!==14).reduce((acc,s)=>{acc[s.step]=activeOrders.filter(o=>o.step===s.step).length;return acc;},{}),[activeOrders]);
+  const stepCounts=useMemo(()=>{const acc=STEPS.filter(s=>s.step!==14).reduce((a,s)=>{a[s.step]=activeOrders.filter(o=>matchesStepFilter(o,s.step)).length;return a;},{});acc[PORTAL_KEY]=activeOrders.filter(isPortalPending).length;return acc;},[activeOrders]);
   const merchantRejectedCount=useMemo(()=>activeOrders.filter(o=>o.step===12&&o.merchantRejected&&!o.resubmittedDate&&!o.knockOffDate).length,[activeOrders]);
   // Step cards grouped by phase (Stock Order, Stock Transfer, Billing, etc.)
   // for the redesigned Order Tracking cards — each phase only appears if it
   // has at least one step visible to this role.
-  const groupedPhases=useMemo(()=>PHASES.map(ph=>({...ph,steps:STEPS.filter(s=>s.phase===ph.id&&s.step!==14&&canSeeStepCard(s.step))})).filter(g=>g.steps.length>0),[orderPermissions,userBranch,isAdmin]);
+  const groupedPhases=useMemo(()=>PHASES.map(ph=>({...ph,steps:STEPS.filter(s=>s.phase===ph.id&&s.step!==14&&canSeeStepCard(s.step)).flatMap(s=>s.step===9&&canSeeStepCard(9)?[s,PORTAL_STEP]:[s])})).filter(g=>g.steps.length>0),[orderPermissions,userBranch,isAdmin]);
   const completedCount=orders.filter(o=>o.step===14&&visibleToBranch(o,userBranch)).length;
   // Alerts are sourced from every branch-visible order, NOT narrowed by
   // canSeeStep/visibleSteps the way activeOrders (the main list/KPI cards)
