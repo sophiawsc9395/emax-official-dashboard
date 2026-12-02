@@ -2115,6 +2115,12 @@ function OrderDetail({order,branchMeta,onUpdate,onEdit,onDelete,onBack,isAdmin,a
     const relevantStep=nextStepN!=null?nextStepN:order.step;
     return !orderPermissions.adminSteps.includes(relevantStep);
   })();
+  // View-only viewer (emaxjcl@gmail.com) with one narrow exception: on a
+  // Chailease order sitting at Collection Verified (step 9) she may press
+  // "Claim Submitted", which jumps straight to step 12 (Chailease has no
+  // Agreement steps 10/11). Nothing else becomes editable.
+  const canChaileaseClaimSubmit=!!orderPermissions?.chaileaseClaimSubmit&&order.merchant==="Chailease"&&order.step===9&&!order.cancelled&&order.orderType!=="cash";
+  const forceViewOnlyEff=canChaileaseClaimSubmit?false:forceViewOnly;
   const s=getStep(order.step),ph=getPhase(order.step),isCash=order.orderType==="cash";
   const everEditedFields=new Set((order.editLog||[]).flatMap(e=>e.fields||[]));
   const FieldEditedTag=({field})=><button onClick={()=>setViewingField(viewingField===field?null:field)} style={{marginLeft:5,fontSize:8,fontWeight:700,color:"#B45309",background:"#FFFBEB",border:"1px solid #FDE68A",padding:"1px 5px",borderRadius:3,verticalAlign:"middle",cursor:"pointer",fontFamily:"Inter,sans-serif"}}>Edited</button>;
@@ -2247,9 +2253,9 @@ function OrderDetail({order,branchMeta,onUpdate,onEdit,onDelete,onBack,isAdmin,a
       <div>
         {order.cancelled?<div style={{...card,padding:"16px"}}>
           <div style={{fontSize:12,color:"#DC2626",fontStyle:"italic",textAlign:"center",padding:"12px 0"}}>Order cancelled — no further action available.</div>
-        </div>:isReadOnly?<div style={{...card,padding:"16px"}}>
+        </div>:isReadOnly&&!canChaileaseClaimSubmit?<div style={{...card,padding:"16px"}}>
           <div style={{fontSize:12,color:C.textLight,fontStyle:"italic",textAlign:"center",padding:"12px 0"}}>View only — actions disabled for this viewer.</div>
-        </div>:<ActionPanel order={order} isAdmin={isAdmin} onUpdate={onUpdate} allOrders={allOrders} forceViewOnly={forceViewOnly} orderPermissions={orderPermissions}/>}
+        </div>:<ActionPanel order={order} isAdmin={isAdmin} onUpdate={onUpdate} allOrders={allOrders} forceViewOnly={forceViewOnlyEff} orderPermissions={orderPermissions}/>}
       </div>
     </div>
   </div>;

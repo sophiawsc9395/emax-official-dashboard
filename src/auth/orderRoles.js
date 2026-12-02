@@ -81,6 +81,9 @@ export const ORDER_ROLE_DEFS = {
     adminSteps: [],
     visibleSteps: [6, 7, 8, 9, 10, 11, 12, 13, 14],
     reports: [],
+    // Narrow exception to view-only: Chailease orders at Collection Verified
+    // (step 9) can be pushed straight to Claim Submitted (step 12).
+    chaileaseClaimSubmit: true,
   },
   // Full super-admin — everything, same as the main dashboard's order admin,
   // just scoped to this Order-page-only entry point.
@@ -129,6 +132,7 @@ export function mergeOrderPermissions(email) {
     adminSteps: adminAll ? "all" : [...adminSteps],
     visibleSteps: visibleAll ? "all" : [...visibleSteps],
     reports: reportsAll ? "all" : [...reports],
+    chaileaseClaimSubmit: roles.some(r => ORDER_ROLE_DEFS[r]?.chaileaseClaimSubmit),
   };
 }
 
