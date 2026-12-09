@@ -43,8 +43,8 @@ Terima kasih banyak-banyak!`;
 
 // Ready-made "Other" tasks: staff must upload photo proof (at least 1).
 export const PRESET_TASKS = {
-  price:   { title: "Price Adjustment – Update price tag", todo: "Update the price tag(s) for the price change, then upload a photo of the updated tag." },
-  newprod: { title: "New Product – Print price tag",       todo: "Print the price tag for the new product and put it on display, then upload a photo of it." },
+  price:   { title: "Price Adjustment – Update price tag", todo: "Update the price tag for the price change, print it and put it on display. Then upload a photo of the printed price tag on display as proof." },
+  newprod: { title: "New Product – Print price tag",       todo: "Print the price tag for the new product and put it on display. Then upload a photo of the printed price tag on display as proof." },
 };
 
 const STATUS = {
@@ -265,12 +265,12 @@ function AssignDialog({ people, branchMeta, lockBranch, email, onClose, onSave }
         <div className="lb">What the staff must do<div className="hint">{preset.todo}</div></div>
         <div className="lb">Note for staff (optional)<div className="hint">e.g. which product or model, or the new price.</div></div>
         <textarea rows={3} value={remark} onChange={e => setRemark(e.target.value)} placeholder="e.g. Samsung A16 – new price RM 599" />
-        <div className="lb">Proof needed</div><div className="mut" style={{ fontSize: 13 }}>Photo upload (required)</div>
+        <div className="lb">Proof needed</div><div className="mut" style={{ fontSize: 13 }}>Photo of the printed price tag on display (required)</div>
       </> : <>
         <div className="lb">Admin remark<div className="hint">Tell the staff exactly what to do and what proof to upload.</div></div>
         <textarea rows={4} value={remark} onChange={e => setRemark(e.target.value)} placeholder="e.g. Take a photo of the shop display and upload it." />
         <div className="lb">Proof needed</div>
-        <select value={proofType} onChange={e => setProofType(e.target.value)}><option value="photo">Photo / screenshot</option><option value="none">No proof (admin checks it is done)</option></select>
+        <select value={proofType} onChange={e => setProofType(e.target.value)}><option value="photo">Photo (proof)</option><option value="none">No proof (admin checks it is done)</option></select>
       </>}
       <div className="lb">Due date</div>
       <input type="date" value={due} min={todayStr()} onChange={e => setDue(e.target.value)} />
@@ -295,7 +295,7 @@ function UploadDialog({ task, mutate, onClose }) {
     if (!files.length) return;
     const room = t.kind === "newsr" ? Math.max(0, target - done) : 20 - done;
     const use = files.slice(0, room);
-    if (!use.length) { setBusy("Already enough screenshots."); setTimeout(() => setBusy(""), 2000); return; }
+    if (!use.length) { setBusy(t.kind === "newsr" ? "Already enough screenshots." : "Maximum proof photos reached."); setTimeout(() => setBusy(""), 2000); return; }
     const added = [];
     let failed = 0;
     for (let i = 0; i < use.length; i += 4) {
@@ -320,7 +320,7 @@ function UploadDialog({ task, mutate, onClose }) {
   const copyMsg = async () => { try { await navigator.clipboard.writeText(t.message || DEFAULT_SR_MESSAGE); setCopied(true); setTimeout(() => setCopied(false), 1800); } catch {} };
   const noProof = t.kind === "other" && t.proofType === "none";
 
-  const addTile = !locked && !noProof && <div className="shot add" onClick={() => fileRef.current?.click()}>+ Add<br />screenshots</div>;
+  const addTile = !locked && !noProof && <div className="shot add" onClick={() => fileRef.current?.click()}>{t.kind === "newsr" ? <>+ Add<br />screenshots</> : <>+ Add<br />proof</>}</div>;
   return <Overlay onClose={onClose}>
     <div className="dh"><b>{t.title}</b><div className="mut" style={{ marginTop: 3 }}>{t.staffName} · {t.role} · Due {fmtDue(t.due)}</div></div>
     <div className="db">
@@ -336,7 +336,7 @@ function UploadDialog({ task, mutate, onClose }) {
         <div className="bar"><i style={{ width: Math.min(100, done / target * 100) + "%" }} /></div>
       </> : <>
         <div className="lb">Task from admin</div><div className="msg">{PRESET_TASKS[t.kind] ? PRESET_TASKS[t.kind].todo + (t.remark ? "\n\nNote: " + t.remark : "") : t.remark}</div>
-        {!noProof && <><div className="lb">Upload photo<div className="hint">At least 1 photo is needed.</div></div></>}
+        {!noProof && <><div className="lb">Upload proof<div className="hint">{PRESET_TASKS[t.kind] ? "Photo of the printed price tag on display. At least 1 photo is needed." : "At least 1 photo is needed."}</div></div></>}
       </>}
       {!noProof && <ProofGrid proofs={t.proofs} onRemove={locked ? null : removeOne} addTile={addTile} />}
       <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => addFiles(e.target.files)} />
@@ -375,7 +375,7 @@ function ReviewDialog({ task, mutate, onClose, canReview, canDelete, branchMeta 
       {t.kind !== "newsr" && t.remark && <><div className="lb">{t.kind === "other" ? "Admin remark" : "Note"}</div><div className="msg">{t.remark}</div></>}
       {t.status === "redo" && t.reviewNote && <><div className="lb">Sent back with note</div><div className="msg">{t.reviewNote}</div></>}
       {t.proofs.length > 0 || target > 0 ? <>
-        <div className="lb">Screenshots<div className="hint">{t.proofs.length}{target ? ` of ${target}` : ""} uploaded. Tap one to enlarge.</div></div>
+        <div className="lb">{t.kind === "newsr" ? "Screenshots" : "Proof photos"}<div className="hint">{t.proofs.length}{target ? ` of ${target}` : ""} uploaded. Tap one to enlarge.</div></div>
         {target > 0 && <div className="bar"><i style={{ width: Math.min(100, t.proofs.length / target * 100) + "%" }} /></div>}
         <ProofGrid proofs={t.proofs} />
       </> : <div className="mut" style={{ marginTop: 12 }}>No proof needed for this task.</div>}
