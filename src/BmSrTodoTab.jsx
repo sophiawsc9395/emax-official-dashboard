@@ -163,6 +163,8 @@ const CSS = `
 .bst-ov .plist{border:1px solid #E5E7EB;border-radius:8px;max-height:230px;overflow:auto}
 .bst-ov .prow{display:flex;gap:10px;align-items:center;padding:8px 11px;border-bottom:1px solid #F1F2F4;font-size:13.5px;cursor:pointer}.bst-ov .prow:last-child{border-bottom:none}
 .bst-ov .prow input{width:auto;margin:0}
+.bst-ov .tinfo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1fr)}
+@media(max-width:520px){.bst-ov .tinfo{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bst-ov .tinfo .br{grid-column:1/-1;order:3;border-left:0!important;border-top:1px solid #E5E7EB}}
 .bst-lb{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:1100;display:flex;align-items:center;justify-content:center;padding:16px}
 .bst-lb img{max-width:100%;max-height:88vh;border-radius:6px}
 .bst-lb button{position:absolute;background:rgba(255,255,255,.15);border:none;color:#fff;font-size:22px;width:44px;height:44px;border-radius:22px;cursor:pointer}
@@ -171,6 +173,51 @@ const CSS = `
 .bst .row{padding:14px 16px;border-top:1px solid #E5E7EB;display:flex;gap:10px;align-items:center}.bst .row .meta{margin:7px 0 0 45px;font-size:12.5px;color:#4B5563;display:flex;flex-wrap:wrap;gap:3px 12px;align-items:center}
 }`;
 
+function titleParts(t) {
+  if (t.kind === "other") return ["Other", "Task from admin"];
+  const [a, b] = (t.title || "").split(" – ");
+  return b ? [a, b] : ["Task", a];
+}
+function whatToDo(t) {
+  if (t.kind === "newsr") return `Share the message below with ${t.target || NEW_SR_TARGET} different people from your contacts (WhatsApp), then upload one screenshot for each.`;
+  if (PRESET_TASKS[t.kind]) return PRESET_TASKS[t.kind].todo;
+  return t.remark || "";
+}
+function dueChip(t) {
+  if (!isOpen(t.status) || !t.due) return null;
+  const d = Math.round((new Date(t.due) - new Date(todayStr())) / 86400000);
+  return d < 0 ? { text: `Overdue ${-d} day${d === -1 ? "" : "s"}`, late: true } : { text: d === 0 ? "Due today" : `Due in ${d} day${d === 1 ? "" : "s"}`, late: false };
+}
+/** Navy header: small task-type label, big title, status badge. */
+function TaskHeader({ t, label }) {
+  const [a, b] = titleParts(t);
+  return <div style={{ background: "linear-gradient(90deg,#0A1628,#14243F)", color: "#fff", padding: "18px 22px", borderRadius: "12px 12px 0 0", flexShrink: 0 }}>
+    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+      <span style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".07em", opacity: .65 }}>{label || a}</span>
+      <StatusTag s={t.status} />
+    </div>
+    <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.25, marginTop: 6 }}>{b}</div>
+  </div>;
+}
+/** Staff / Branch / Due strip, then the highlighted "What to do" box and admin note. */
+function TaskInfo({ t, branchMeta }) {
+  const chip = dueChip(t);
+  const k = { fontSize: 10.5, fontWeight: 700, color: "#6B7280", textTransform: "uppercase", letterSpacing: ".06em" };
+  const cellS = (first) => ({ padding: "12px 14px", borderLeft: first ? 0 : "1px solid #E5E7EB", minWidth: 0 });
+  const note = t.kind !== "newsr" && t.kind !== "other" && t.remark;
+  return <>
+    <div className="tinfo" style={{ marginTop: 16, border: "1px solid #E5E7EB", borderRadius: 10 }}>
+      <div style={cellS(true)}><div style={k}>Staff</div><div style={{ marginTop: 8, minWidth: 0 }}><div style={{ fontSize: 14, fontWeight: 700 }}>{t.staffName}</div><div style={{ fontSize: 12, color: "#6B7280" }}>{t.role}</div></div></div>
+      <div className="br" style={cellS()}><div style={k}>Branch</div><div style={{ fontSize: 14, fontWeight: 700, marginTop: 8, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }} title={branchMeta?.[t.branch]?.name || t.branch}>{branchMeta?.[t.branch]?.name || t.branch}</div></div>
+      <div style={cellS()}><div style={k}>Due date</div><div style={{ fontSize: 15, fontWeight: 700, marginTop: 8, color: chip?.late ? "#B91C1C" : "#111827" }}>{fmtDue(t.due)}</div>
+        {chip && <span style={{ display: "inline-block", marginTop: 3, fontSize: 11, fontWeight: 600, padding: "1px 7px", borderRadius: 10, background: chip.late ? "#FEF2F2" : "#F3F4F6", color: chip.late ? "#B91C1C" : "#4B5563" }}>{chip.text}</span>}</div>
+    </div>
+    <div style={{ marginTop: 16, borderLeft: "4px solid #1F3A5F", background: "#F3F6FA", borderRadius: "0 8px 8px 0", padding: "12px 14px" }}>
+      <div style={k}>What to do</div><div style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.55, color: "#1F2937", whiteSpace: "pre-wrap" }}>{whatToDo(t)}</div>
+    </div>
+    {note && <div style={{ marginTop: 10, fontSize: 13, color: "#4B5563" }}><b style={{ color: "#111827" }}>Note from admin:</b> {t.remark}</div>}
+  </>;
+}
 function StatusTag({ s }) {
   const m = STATUS[s] || STATUS.todo;
   return <span className={"tag " + m.tag}>{m.label}</span>;
@@ -281,7 +328,7 @@ function AssignDialog({ people, branchMeta, lockBranch, email, onClose, onSave }
 }
 
 /* ───────────────────────── Branch upload dialog ───────────────────────── */
-function UploadDialog({ task, mutate, onClose }) {
+function UploadDialog({ task, mutate, onClose, branchMeta }) {
   const t = task;
   const fileRef = useRef(null);
   const [busy, setBusy] = useState("");
@@ -323,8 +370,9 @@ function UploadDialog({ task, mutate, onClose }) {
 
   const addTile = !locked && !noProof && <div className="shot add" onClick={() => fileRef.current?.click()}>{t.kind === "newsr" ? <>+ Add<br />screenshots</> : <>+ Add<br />proof</>}</div>;
   return <Overlay onClose={onClose}>
-    <div className="dh"><b>{t.title}</b><div className="mut" style={{ marginTop: 3 }}>{t.staffName} · {t.role} · Due {fmtDue(t.due)}</div></div>
-    <div className="db">
+    <TaskHeader t={t} />
+    <div className="db" style={{ paddingTop: 0 }}>
+      <TaskInfo t={t} branchMeta={branchMeta} />
       {t.status === "redo" && t.reviewNote && <div className="note" style={{ margin: "14px 0 0", background: "#FEF2F2", borderColor: "#FECACA", color: "#991B1B" }}><div><b>Admin note:</b> {t.reviewNote}</div></div>}
       {t.status === "review" && <div className="note" style={{ margin: "14px 0 0" }}><div>Submitted. Admin is checking your proof.</div></div>}
       {t.status === "done" && <div className="note" style={{ margin: "14px 0 0", background: "#ECFDF3", borderColor: "#A7E3BD", color: "#157347" }}><div>Approved. Thank you!</div></div>}
@@ -336,7 +384,6 @@ function UploadDialog({ task, mutate, onClose }) {
         <div className="cnt"><span><b>{done}</b> of {target} uploaded</span><span>{Math.max(0, target - done)} more needed</span></div>
         <div className="bar"><i style={{ width: Math.min(100, done / target * 100) + "%" }} /></div>
       </> : <>
-        <div className="lb">Task from admin</div><div className="msg">{PRESET_TASKS[t.kind] ? PRESET_TASKS[t.kind].todo + (t.remark ? "\n\nNote: " + t.remark : "") : t.remark}</div>
         {!noProof && <><div className="lb">Upload proof<div className="hint">{PRESET_TASKS[t.kind] ? "Photo of the printed price tag on display. At least 1 photo is needed." : "At least 1 photo is needed."}</div></div></>}
       </>}
       {!noProof && <ProofGrid proofs={t.proofs} onRemove={locked ? null : removeOne} addTile={addTile} />}
@@ -370,10 +417,9 @@ function ReviewDialog({ task, mutate, onClose, canReview, canDelete, branchMeta 
   };
   const target = needsProofCount(t);
   return <Overlay onClose={onClose}>
-    <div className="dh"><b>{canReview && t.status === "review" ? "Review proof" : t.title}</b><div className="mut" style={{ marginTop: 3 }}>{t.staffName} · {t.role} · {branchMeta?.[t.branch]?.name || t.branch} · {t.title} · Due {fmtDue(t.due)}</div></div>
-    <div className="db">
-      <div className="lb">Status</div><StatusTag s={t.status} />
-      {t.kind !== "newsr" && t.remark && <><div className="lb">{t.kind === "other" ? "Admin remark" : "Note"}</div><div className="msg">{t.remark}</div></>}
+    <TaskHeader t={t} label={canReview && t.status === "review" ? "Review proof · " + titleParts(t)[0] : undefined} />
+    <div className="db" style={{ paddingTop: 0 }}>
+      <TaskInfo t={t} branchMeta={branchMeta} />
       {t.status === "redo" && t.reviewNote && <><div className="lb">Sent back with note</div><div className="msg">{t.reviewNote}</div></>}
       {t.proofs.length > 0 || target > 0 ? <>
         <div className="lb">{t.kind === "newsr" ? "Screenshots" : "Proof photos"}<div className="hint">{t.proofs.length}{target ? ` of ${target}` : ""} uploaded. Tap one to enlarge.</div></div>
@@ -460,21 +506,16 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
   const dueEl = t => <span className="mut" style={{ fontSize: 13, color: overdue(t) ? "#B91C1C" : undefined, fontWeight: overdue(t) ? 600 : undefined }}>{fmtDue(t.due)}</span>;
   const taskLine = t => t.kind === "newsr" ? ["New SR", `Share to ${t.target || NEW_SR_TARGET} contacts`] : PRESET_TASKS[t.kind] ? [t.title.split(" – ")[0], (t.title.split(" – ")[1] || "") + (t.remark ? " · " + t.remark : "")] : ["Other", t.remark];
 
-  const subtitle = isAdmin ? "Assign tasks to staff, then check the proof they upload." : isBranch ? "Tasks for your branch. Upload proof when a task is done." : "View all branches. Tasks and proof are managed by HR.";
-  const noteText = isAdmin ? "Only active SRs and Branch Managers can be added. Staff must finish each task and upload proof before you approve it."
-    : isBranch ? "Branch view: you can see tasks for staff in your branch only. Admin will check your proof."
-    : "View only: you can see every branch and open any task, but cannot assign, upload or approve.";
   const branchOpts = [...new Set((tasks || []).map(t => t.branch))];
 
   return <div className="bst">
     <style>{CSS}</style>
     <div className="card">
       <div className="hd">
-        <div style={{ flex: 1 }}><h1>BM / SR To-Do List</h1><div className="sub dsk">{subtitle}</div></div>
+        <div style={{ flex: 1 }}><h1>BM / SR To-Do List</h1></div>
         {isAdmin && <button className="btn pri" onClick={() => setDlg({ k: "add" })}>+ Assign task</button>}
         {onClose && <button className="btn" onClick={onClose}>Close</button>}
       </div>
-      <div className="note"><span>ⓘ</span><div>{noteText}</div></div>
       {overdueList.length > 0 && <div style={{ padding: isMobile ? "12px 16px 0" : "14px 24px 0" }}>
         <AlertPanel title="Overdue Tasks" color="#DC2626" orderHeader="Staff"
           items={overdueList.map(t => ({ key: t.id, title: t.staffName, sub: `${t.role} · ${branchMeta?.[t.branch]?.name || t.branch}`,
@@ -511,7 +552,7 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
 
     {dlg?.k === "add" && isAdmin && <AssignDialog people={people} branchMeta={branchMeta} lockBranch={branchId} email={email} onClose={() => setDlg(null)}
       onSave={async (list) => { const ok = await mutate(l => [...list, ...l]); if (ok) setDlg(null); }} />}
-    {openTask && isBranch && <UploadDialog key={openTask.id} task={openTask} mutate={mutate} onClose={() => setDlg(null)} />}
+    {openTask && isBranch && <UploadDialog key={openTask.id} task={openTask} mutate={mutate} onClose={() => setDlg(null)} branchMeta={branchMeta} />}
     {openTask && !isBranch && <ReviewDialog key={openTask.id} task={openTask} mutate={mutate} onClose={() => setDlg(null)} canReview={isAdmin} canDelete={isAdmin} branchMeta={branchMeta} />}
   </div>;
 }
