@@ -13,6 +13,7 @@
  */
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { loadData, saveData } from "./storage/index.js";
+import AlertPanel from "./AlertPanel.jsx";
 import { uploadOrderFile, removeOrderFile, signOrderFiles } from "./storage/ordersApi.js";
 
 export const BMSR_TODO_KEY = "emax_v5_bmsr_todos";
@@ -68,13 +69,13 @@ async function loadTasks() {
 }
 function announce() { try { window.dispatchEvent(new Event(CHANGED_EVENT)); } catch {} }
 
-/** Red-number badge count for a branch's side menu: tasks that are new (not yet opened) or sent back. */
+/** Red-number badge count for a branch's side menu: tasks that are new (not yet opened), sent back, or overdue. */
 export function useBmSrTodoBadge(branchId, enabled = true) {
   const [n, setN] = useState(0);
   const refresh = useCallback(async () => {
     if (!enabled || !branchId) { setN(0); return; }
     const all = await loadTasks();
-    setN(all.filter(t => t.branch === branchId && isOpen(t.status) && !t.seen).length);
+    setN(all.filter(t => t.branch === branchId && isOpen(t.status) && (!t.seen || (t.due && t.due < todayStr()))).length);
   }, [branchId, enabled]);
   useEffect(() => {
     refresh();
@@ -438,6 +439,7 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
     && (!q.trim() || (t.staffName + " " + t.staffId).toLowerCase().includes(q.trim().toLowerCase())))
     .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
   const count = k => base.filter(t => inTab(t, k)).length;
+  const overdueList = base.filter(t => isOpen(t.status) && t.due && t.due < todayStr()).sort((a, b) => a.due.localeCompare(b.due));
   const openTask = tasks && dlg?.k === "open" ? tasks.find(t => t.id === dlg.id) : null;
 
   const openRow = async (t) => {
@@ -473,6 +475,12 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
         {onClose && <button className="btn" onClick={onClose}>Close</button>}
       </div>
       <div className="note"><span>ⓘ</span><div>{noteText}</div></div>
+      {overdueList.length > 0 && <div style={{ padding: isMobile ? "12px 16px 0" : "14px 24px 0" }}>
+        <AlertPanel title="Overdue Tasks" color="#DC2626" orderHeader="Staff"
+          items={overdueList.map(t => ({ key: t.id, title: t.staffName, sub: `${t.role} · ${branchMeta?.[t.branch]?.name || t.branch}`,
+            days: Math.max(1, Math.round((new Date(todayStr()) - new Date(t.due)) / 86400000)),
+            detail: `${t.title}${t.remark && t.kind !== "newsr" ? " (" + t.remark + ")" : ""} — was due ${fmtDue(t.due)}`, onClick: () => openRow(t) }))} />
+      </div>}
       <div className="pc">
         <div className="pch"><i /><b>Task progress</b><span className="pill">{base.length} task{base.length !== 1 ? "s" : ""}</span></div>
         <div className="pg">{[["all", "All tasks", "☰"], ["todo", "To do", "○"], ["review", "Waiting for review", "⋯"], ["done", "Approved", "✓"]].map(([k, l, ic]) =>
