@@ -13,6 +13,7 @@ import ChaileaseTab from "../../ChaileaseTab.jsx";
 import StockProfitTab from "../../StockProfitTab.jsx";
 import StockTransferTab from "../../StockTransferTab.jsx";
 import {BranchAttendanceCards} from "../../AttendanceTab.jsx";
+import BmSrTodoTab,{useBmSrTodoBadge,TodoBadge,bmsrRoleFor} from "../../BmSrTodoTab.jsx";
 const DIRECTOR_EXCLUDED_NAMES=["MAX SIEW","EC","SIEW WING FEI","WING FEI","KHOR BOON THENG","BOON THENG"];
 const isDirectorExcluded=name=>DIRECTOR_EXCLUDED_NAMES.includes((name||"").trim().toUpperCase());
 
@@ -395,9 +396,10 @@ export default function App(){
   const [allSRList,setAllSRList]=useState(DEFAULT_SR); // all branches, for company-wide ranking
   const [bMeta,setBMeta]=useState(DEFAULT_BRANCH_META);
   const [loading,setLoading]=useState(true);
-  const [tab,setTabRaw]=useState(()=>{const h=window.location.hash.replace("#","");return ["overview","rankings","points","report","orders","repair","dailySales","jclApplications","chaileaseApplications","stockProfit","stockTransfer","warranty","stockWriteOff"].includes(h)?h:"overview";});
+  const [tab,setTabRaw]=useState(()=>{const h=window.location.hash.replace("#","");return ["overview","bmsrTodo","rankings","points","report","orders","repair","dailySales","jclApplications","chaileaseApplications","stockProfit","stockTransfer","warranty","stockWriteOff"].includes(h)?h:"overview";});
   const SIDEBAR_STRUCTURE=[
     {id:"overview",label:"Performance"},
+    {id:"bmsrTodo",label:"BM/SR To-Do List"},
     {group:"ranking",label:"Ranking",children:[
       {id:"rankings",label:"Performance Rankings"},
       {id:"points",label:"Reward Point Ranking"},
@@ -425,6 +427,10 @@ export default function App(){
   },[tab]);
   const setTab=(t)=>{setTabRaw(t);window.location.hash=t;};
   const [sidebarOpen,setSidebarOpen]=useState(false);
+  const [currentEmail,setCurrentEmail]=useState(null);
+  useEffect(()=>{supabase.auth.getSession().then(({data})=>setCurrentEmail(data?.session?.user?.email||null));},[]);
+  // Red number in the side menu: new (not yet opened) or sent-back To-Do tasks for this branch. Only the branch's own account sees it.
+  const todoBadge=useBmSrTodoBadge(BRANCH_ID,bmsrRoleFor(currentEmail,true)==="branch");
   const [isMobile,setIsMobile]=useState(typeof window!=="undefined"&&window.innerWidth<=760);
   const [srView,setSrView]=useState("sales");
   useEffect(()=>{const onResize=()=>setIsMobile(window.innerWidth<=760);window.addEventListener("resize",onResize);return()=>window.removeEventListener("resize",onResize);},[]);
@@ -633,7 +639,8 @@ export default function App(){
 
 
           <button onClick={()=>setSidebarOpen(o=>!o)} title={sidebarOpen?"Collapse menu":"Expand menu"}
-            style={{display:"flex",alignItems:"center",justifyContent:"center",width:30,height:30,border:"1px solid rgba(255,255,255,.15)",borderRadius:7,background:"rgba(255,255,255,.06)",cursor:"pointer",flexShrink:0}}>
+            style={{position:"relative",display:"flex",alignItems:"center",justifyContent:"center",width:30,height:30,border:"1px solid rgba(255,255,255,.15)",borderRadius:7,background:"rgba(255,255,255,.06)",cursor:"pointer",flexShrink:0}}>
+            {todoBadge>0&&!sidebarOpen&&<span style={{position:"absolute",top:-5,right:-5}}><TodoBadge n={todoBadge}/></span>}
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
           </button>
         </div>
@@ -647,6 +654,7 @@ export default function App(){
         {" "}<span>{lastDataDay?`1/${month}/${year} — ${lastDataDay}/${month}/${year}`:"No data yet"}</span>
       </div>}
 
+      {tab==="bmsrTodo"&&<div className="fade-in"><BmSrTodoTab srList={srList} branchMeta={bMeta} email={currentEmail} branchId={BRANCH_ID}/></div>}
       {tab==="orders"&&<div className="fade-in"><OrderTab branchMeta={bMeta} isAdmin={false} userBranch={BRANCH_ID} srList={srList}/></div>}
       {tab==="dailySales"&&<div className="fade-in"><DailySalesTab branchMeta={bMeta} isAdmin={false} userBranch={BRANCH_ID} canSubmit={false} canVerify={false}/></div>}
       {tab==="jclApplications"&&<div className="fade-in"><JCLTab branchMeta={bMeta} isAdmin={false} userBranch={BRANCH_ID} srList={srList}/></div>}
@@ -894,12 +902,12 @@ export default function App(){
           {SIDEBAR_STRUCTURE.map(item=>{
             if(!item.children)return(
               <button key={item.id} onClick={()=>{setTab(item.id);setSidebarOpen(false);}} style={{
-                display:"flex",alignItems:"center",width:"100%",textAlign:"left",padding:"9px 12px",marginBottom:3,
+                display:"flex",alignItems:"center",justifyContent:"space-between",width:"100%",textAlign:"left",padding:"9px 12px",marginBottom:3,
                 border:"none",cursor:"pointer",fontFamily:"Inter,sans-serif",fontWeight:600,fontSize:12,borderRadius:8,
                 background:tab===item.id?"rgba(255,255,255,.1)":"transparent",color:tab===item.id?"#fff":"rgba(255,255,255,.45)",
                 transition:"background .15s",
               }}>
-                {item.label}
+                <span>{item.label}</span>{item.id==="bmsrTodo"&&<TodoBadge n={todoBadge}/>}
               </button>
             );
             const isOpen=!!expandedGroups[item.group];

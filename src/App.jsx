@@ -22,6 +22,7 @@ import DailyReportPanel from "./DailyReportPanel.jsx";
 import WarrantyTab from "./WarrantyTab.jsx";
 import StockWriteOffTab from "./StockWriteOffTab.jsx";
 import AttendanceTab, { BranchAttendanceCards } from "./AttendanceTab.jsx";
+import BmSrTodoTab from "./BmSrTodoTab.jsx";
 
 const T = {
   navy:"#0A1628", navyMid:"#0F2040", navyLight:"#162B52",
@@ -2802,7 +2803,7 @@ export default function App(){
   const [loading,setLoading]       = useState(true);
   const [tab,setTabRaw]             = useState(()=>{
     const h=window.location.hash.replace("#","");
-    return ["overview","todoPickup","todoRto","rankings","points","report","daily","repair","rto","orders","purchaseOrder","dailySales","jclApplications","chaileaseApplications","dailyPayment","stockProfit","stockTransfer","warranty","stockWriteOff","attendance"].includes(h)?h:"overview";
+    return ["overview","todoPickup","todoRto","bmsrTodo","rankings","points","report","daily","repair","rto","orders","purchaseOrder","dailySales","jclApplications","chaileaseApplications","dailyPayment","stockProfit","stockTransfer","warranty","stockWriteOff","attendance"].includes(h)?h:"overview";
   });
   const setTab=(t)=>{setTabRaw(t);window.location.hash=t;};
   // Consolidated "To Do List" tab (Boon Theng/Sophia only) — combines the
@@ -3954,6 +3955,7 @@ export default function App(){
     ...(canSeeTodoList?[{group:"todoList",label:"To Do List",children:[
       {id:"todoPickup",label:"Pickup Reminder"},
       {id:"todoRto",label:"RTO Payment Reminder"},
+      {id:"bmsrTodo",label:"BM/SR To-Do List"},
     ]}]:[]),
     {group:"ranking",label:"Ranking",children:[
       {id:"rankings",label:"Performance Rankings"},
@@ -4286,6 +4288,7 @@ export default function App(){
       {tab==="repair"&&<RepairTab month={month} year={year} endDay={selEndDay} refreshKey={repairRefresh}/>}
       {tab==="todoPickup"&&<PickupTodoList orders={todoOrders} branchMeta={branchMeta} onUpdateOrder={saveTodoOrder}/>}
       {tab==="todoRto"&&<RTOLatePaymentTodoList customers={todoRtoCustomers} branchMeta={branchMeta} email={currentEmail}/>}
+      {tab==="bmsrTodo"&&<BmSrTodoTab srList={srList} branchMeta={branchMeta} email={currentEmail}/>}
       {tab==="rto"&&<RTOTab branchMeta={branchMeta} email={currentEmail}/>}
       {tab==="orders"&&<OrderTab onReturnToOverview={()=>setTab("overview")} branchMeta={branchMeta} isAdmin={true} srList={srList} email={currentEmail}/>}
       {tab==="dailySales"&&<DailySalesTab branchMeta={branchMeta} isAdmin={true} canSubmit={true} canVerify={true} email={currentEmail}/>}

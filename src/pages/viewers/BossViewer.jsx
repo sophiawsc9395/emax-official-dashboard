@@ -16,6 +16,7 @@ import StockProfitTab from "../../StockProfitTab.jsx";
 import StockTransferTab from "../../StockTransferTab.jsx";
 import {SRBMModal,TargetModal,DailyEntry} from "../../App.jsx";
 import { mergeOrderPermissions } from "../../auth/orderRoles.js";
+import BmSrTodoTab from "../../BmSrTodoTab.jsx";
 import { RTOSummaryInner, RTOLatePaymentTodoList } from "../../RTOSummary.jsx";
 import ExpectedProfitTable from "../../ExpectedProfitTable.jsx";
 import AttendanceTab, { BranchAttendanceCards } from "../../AttendanceTab.jsx";
@@ -780,7 +781,7 @@ export default function App({elevateOrderAccess=false,isHR=false,isKnockOff=fals
     nr[dateKey][srId][field]=value;
     setRecords(nr);await saveData(rk,nr);
   };
-  const [tab,setTabRaw]=useState(()=>{const h=window.location.hash.replace("#","");const allowed=isHR?["overview","rankings","points","report","repair","rto","todoRtoHR","orders","attendance","daily","dailyPayment"]:isKnockOff?["overview","report","daily","orders","dailySales","dailyPayment"]:["overview","todoPickup","todoRto","rankings","points","report","repair","rto","orders","dailySales","jclApplications","chaileaseApplications","stockProfit","stockWriteOff","warranty","attendance",...(elevateOrderAccess?["purchaseOrder","stockTransfer"]:[])];return allowed.includes(h)?h:"overview";});
+  const [tab,setTabRaw]=useState(()=>{const h=window.location.hash.replace("#","");const allowed=isHR?["overview","rankings","points","report","repair","rto","todoRtoHR","bmsrTodo","orders","attendance","daily","dailyPayment"]:isKnockOff?["overview","report","daily","orders","dailySales","dailyPayment"]:["overview","todoPickup","todoRto","bmsrTodo","rankings","points","report","repair","rto","orders","dailySales","jclApplications","chaileaseApplications","stockProfit","stockWriteOff","warranty","attendance",...(elevateOrderAccess?["purchaseOrder","stockTransfer"]:[])];return allowed.includes(h)?h:"overview";});
   const setTab=(t)=>{setTabRaw(t);window.location.hash=t;};
   // Consolidated "To Do List" tab (Boon Theng/Sophia only) — same as the
   // one on App.jsx's dashboard, since this viewer (reached via
@@ -1152,6 +1153,7 @@ export default function App({elevateOrderAccess=false,isHR=false,isKnockOff=fals
       {id:"repair",label:"Repair & Service"},
       {id:"rto",label:"RTO Summary"},
       {id:"todoRtoHR",label:"RTO Payment Reminder To-Do"},
+      {id:"bmsrTodo",label:"BM/SR To-Do List"},
       {id:"orders",label:"Order Tracking"},
       {id:"daily",label:"Daily Entry"},
       {id:"dailyPayment",label:"Daily Payment"},
@@ -1171,7 +1173,8 @@ export default function App({elevateOrderAccess=false,isHR=false,isKnockOff=fals
       ...(canSeeTodoListBoss?[{group:"todoList",label:"To Do List",children:[
         {id:"todoPickup",label:"Pickup Reminder"},
         {id:"todoRto",label:"RTO Payment Reminder"},
-      ]}]:[]),
+        {id:"bmsrTodo",label:"BM/SR To-Do List"},
+      ]}]:(isStockExecOnly?[]:[{id:"bmsrTodo",label:"BM/SR To-Do List"}])),
       {group:"ranking",label:"Ranking",children:[
         {id:"rankings",label:"Performance Rankings"},
         {id:"points",label:"Reward Point Ranking"},
@@ -1449,6 +1452,7 @@ export default function App({elevateOrderAccess=false,isHR=false,isKnockOff=fals
 
       {tab==="todoPickup"&&<PickupTodoList orders={todoOrders} branchMeta={bMeta} onUpdateOrder={saveTodoOrder}/>}
       {tab==="todoRto"&&<RTOLatePaymentTodoList customers={todoRtoCustomers} branchMeta={bMeta} email={currentEmail}/>}
+      {tab==="bmsrTodo"&&!isKnockOff&&!isStockExecOnly&&<div className="fade-in"><BmSrTodoTab srList={srList} branchMeta={bMeta} email={currentEmail}/></div>}
       {tab==="todoRtoHR"&&<RTOLatePaymentTodoListLoader branchMeta={bMeta} email={currentEmail}/>}
       {tab==="rto"&&<div style={{padding:"12px 4px",minHeight:400}}><RTOSummary branchMeta={bMeta} email={currentEmail}/></div>}
       {tab==="orders"&&<div className="fade-in"><OrderTab onReturnToOverview={()=>setTab("overview")} branchMeta={bMeta} isAdmin={true} isReadOnly={!((elevateOrderAccess||isKnockOff)&&orderPermissions)} orderPermissions={(elevateOrderAccess||isKnockOff)?orderPermissions:null} srList={srList} email={currentEmail}/></div>}
