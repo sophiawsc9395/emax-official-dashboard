@@ -486,11 +486,11 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
         <select value={tf} onChange={e => setTf(e.target.value)}><option value="all">All tasks</option><option value="newsr">{NEW_SR_TITLE}</option><option value="price">{PRESET_TASKS.price.title}</option><option value="newprod">{PRESET_TASKS.newprod.title}</option><option value="other">Other</option></select>
       </div>
       {tasks === null ? <div className="empty">Loading…</div> : rows.length === 0 ? <div className="empty">{base.length ? "No tasks match this filter." : isAdmin ? "No tasks yet. Click “Assign task” to add one." : "No tasks yet."}</div> :
-        !isMobile ? <div className="dsk"><div className="tw"><table><thead><tr><th>Staff</th><th>Task</th><th>Progress</th><th>Status</th><th>Due</th><th /></tr></thead><tbody>
+        !isMobile ? <div className="dsk"><div className="tw"><table><thead><tr><th>Staff</th><th>Task</th><th>Status</th><th>Due</th><th /></tr></thead><tbody>
           {rows.map(t => { const [a, b] = taskLine(t); return <tr key={t.id}>
             <td><div className="nm">{t.staffName}</div><div className="mut">{t.branch} · {t.role} · {t.staffId.replace(/^BM_/, "BM ")}</div></td>
             <td style={{ maxWidth: 240 }}><div className="nm">{a}</div><div className="mut" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{b}</div></td>
-            <td>{prog(t)}</td><td><StatusTag s={t.status} /></td><td>{dueEl(t)}</td><td>{actionBtn(t)}</td></tr>; })}
+            <td><StatusTag s={t.status} /></td><td>{dueEl(t)}</td><td>{actionBtn(t)}</td></tr>; })}
         </tbody></table></div></div>
         : <div className="mob">{rows.map(t => <div className="row" key={t.id}>
           <div style={{ flex: 1, minWidth: 0 }}>
