@@ -41,6 +41,12 @@ Kalau anda ada kawan atau saudara yang berminat, boleh rujuk kepada saya. Saya a
 
 Terima kasih banyak-banyak!`;
 
+// Ready-made "Other" tasks: staff must upload photo proof (at least 1).
+export const PRESET_TASKS = {
+  price:   { title: "Price Adjustment – Update price tag", todo: "Update the price tag(s) for the price change, then upload a photo of the updated tag." },
+  newprod: { title: "New Product – Print price tag",       todo: "Print the price tag for the new product and put it on display, then upload a photo of it." },
+};
+
 const STATUS = {
   todo:   { label: "To do",              tag: "o" },
   review: { label: "Waiting for review", tag: "" },
@@ -224,15 +230,16 @@ function AssignDialog({ people, branchMeta, lockBranch, email, onClose, onSave }
   const branches = [...new Set(people.map(p => p.branch))];
   const shown = people.filter(p => bf === "all" || p.branch === bf);
   const count = Object.values(picked).filter(Boolean).length;
-  const ok = count > 0 && due && (kind === "newsr" ? message.trim() : remark.trim());
+  const preset = PRESET_TASKS[kind];
+  const ok = count > 0 && due && (kind === "newsr" ? message.trim() : preset ? true : remark.trim());
   const submit = async () => {
     setSaving(true);
     const chosen = people.filter(p => picked[p.id]);
     await onSave(chosen.map(p => ({
       id: newId(), staffId: p.id, staffName: p.name, role: p.role, branch: p.branch,
-      kind, title: kind === "newsr" ? NEW_SR_TITLE : "Other",
-      remark: kind === "other" ? remark.trim() : "", message: kind === "newsr" ? message : "",
-      target: kind === "newsr" ? NEW_SR_TARGET : 0, proofType: kind === "newsr" ? "photo" : proofType,
+      kind, title: kind === "newsr" ? NEW_SR_TITLE : preset ? preset.title : "Other",
+      remark: kind === "newsr" ? "" : remark.trim(), message: kind === "newsr" ? message : "",
+      target: kind === "newsr" ? NEW_SR_TARGET : 0, proofType: kind === "newsr" || preset ? "photo" : proofType,
       due, status: "todo", proofs: [], seen: false, reviewNote: "",
       createdAt: new Date().toISOString(), createdBy: email || "",
     })));
@@ -249,11 +256,16 @@ function AssignDialog({ people, branchMeta, lockBranch, email, onClose, onSave }
       </div>
       <div className="mut" style={{ marginTop: 6 }}>{count} selected</div>
       <div className="lb">Task</div>
-      <select value={kind} onChange={e => setKind(e.target.value)}><option value="newsr">{NEW_SR_TITLE}</option><option value="other">Other</option></select>
+      <select value={kind} onChange={e => setKind(e.target.value)}><option value="newsr">{NEW_SR_TITLE}</option><option value="price">{PRESET_TASKS.price.title}</option><option value="newprod">{PRESET_TASKS.newprod.title}</option><option value="other">Other</option></select>
       {kind === "newsr" ? <>
         <div className="lb">What the staff must do<div className="hint">Share the message below with <b>{NEW_SR_TARGET} people</b> from their contacts, then upload one screenshot for each.</div></div>
         <div className="lb" style={{ marginTop: 6 }}>Sample message (Bahasa Melayu)<div className="hint">Staff can copy this. You can edit it for this task.</div></div>
         <textarea rows={11} value={message} onChange={e => setMessage(e.target.value)} />
+      </> : preset ? <>
+        <div className="lb">What the staff must do<div className="hint">{preset.todo}</div></div>
+        <div className="lb">Note for staff (optional)<div className="hint">e.g. which product or model, or the new price.</div></div>
+        <textarea rows={3} value={remark} onChange={e => setRemark(e.target.value)} placeholder="e.g. Samsung A16 – new price RM 599" />
+        <div className="lb">Proof needed</div><div className="mut" style={{ fontSize: 13 }}>Photo upload (required)</div>
       </> : <>
         <div className="lb">Admin remark<div className="hint">Tell the staff exactly what to do and what proof to upload.</div></div>
         <textarea rows={4} value={remark} onChange={e => setRemark(e.target.value)} placeholder="e.g. Take a photo of the shop display and upload it." />
@@ -323,8 +335,8 @@ function UploadDialog({ task, mutate, onClose }) {
         <div className="cnt"><span><b>{done}</b> of {target} uploaded</span><span>{Math.max(0, target - done)} more needed</span></div>
         <div className="bar"><i style={{ width: Math.min(100, done / target * 100) + "%" }} /></div>
       </> : <>
-        <div className="lb">Task from admin</div><div className="msg">{t.remark}</div>
-        {!noProof && <><div className="lb">Upload proof</div></>}
+        <div className="lb">Task from admin</div><div className="msg">{PRESET_TASKS[t.kind] ? PRESET_TASKS[t.kind].todo + (t.remark ? "\n\nNote: " + t.remark : "") : t.remark}</div>
+        {!noProof && <><div className="lb">Upload photo<div className="hint">At least 1 photo is needed.</div></div></>}
       </>}
       {!noProof && <ProofGrid proofs={t.proofs} onRemove={locked ? null : removeOne} addTile={addTile} />}
       <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={e => addFiles(e.target.files)} />
@@ -360,7 +372,7 @@ function ReviewDialog({ task, mutate, onClose, canReview, canDelete, branchMeta 
     <div className="dh"><b>{canReview && t.status === "review" ? "Review proof" : t.title}</b><div className="mut" style={{ marginTop: 3 }}>{t.staffName} · {t.role} · {branchMeta?.[t.branch]?.name || t.branch} · {t.title} · Due {fmtDue(t.due)}</div></div>
     <div className="db">
       <div className="lb">Status</div><StatusTag s={t.status} />
-      {t.kind === "other" && <><div className="lb">Admin remark</div><div className="msg">{t.remark}</div></>}
+      {t.kind !== "newsr" && t.remark && <><div className="lb">{t.kind === "other" ? "Admin remark" : "Note"}</div><div className="msg">{t.remark}</div></>}
       {t.status === "redo" && t.reviewNote && <><div className="lb">Sent back with note</div><div className="msg">{t.reviewNote}</div></>}
       {t.proofs.length > 0 || target > 0 ? <>
         <div className="lb">Screenshots<div className="hint">{t.proofs.length}{target ? ` of ${target}` : ""} uploaded. Tap one to enlarge.</div></div>
@@ -444,7 +456,7 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
     : <div className="mut">{t.proofType === "none" ? "Admin task" : `${t.proofs.length} proof file${t.proofs.length === 1 ? "" : "s"}`}</div>;
   const overdue = t => isOpen(t.status) && t.due && t.due < todayStr();
   const dueEl = t => <span className="mut" style={{ fontSize: 13, color: overdue(t) ? "#B91C1C" : undefined, fontWeight: overdue(t) ? 600 : undefined }}>{fmtDue(t.due)}</span>;
-  const taskLine = t => t.kind === "newsr" ? ["New SR", `Share to ${t.target || NEW_SR_TARGET} contacts`] : ["Other", t.remark];
+  const taskLine = t => t.kind === "newsr" ? ["New SR", `Share to ${t.target || NEW_SR_TARGET} contacts`] : PRESET_TASKS[t.kind] ? [t.title.split(" – ")[0], (t.title.split(" – ")[1] || "") + (t.remark ? " · " + t.remark : "")] : ["Other", t.remark];
 
   const subtitle = isAdmin ? "Assign tasks to staff, then check the proof they upload." : isBranch ? "Tasks for your branch. Upload proof when a task is done." : "View all branches. Tasks and proof are managed by HR.";
   const noteText = isAdmin ? "Only active SRs and Branch Managers can be added. Staff must finish each task and upload proof before you approve it."
@@ -471,7 +483,7 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
       <div className="filters">
         <input placeholder="Search by name or ID" value={q} onChange={e => setQ(e.target.value)} />
         {!branchId && <select value={bf} onChange={e => setBf(e.target.value)}><option value="all">All branches</option>{branchOpts.map(b => <option key={b} value={b}>{b}</option>)}</select>}
-        <select value={tf} onChange={e => setTf(e.target.value)}><option value="all">All tasks</option><option value="newsr">{NEW_SR_TITLE}</option><option value="other">Other</option></select>
+        <select value={tf} onChange={e => setTf(e.target.value)}><option value="all">All tasks</option><option value="newsr">{NEW_SR_TITLE}</option><option value="price">{PRESET_TASKS.price.title}</option><option value="newprod">{PRESET_TASKS.newprod.title}</option><option value="other">Other</option></select>
       </div>
       {tasks === null ? <div className="empty">Loading…</div> : rows.length === 0 ? <div className="empty">{base.length ? "No tasks match this filter." : isAdmin ? "No tasks yet. Click “Assign task” to add one." : "No tasks yet."}</div> :
         !isMobile ? <div className="dsk"><div className="tw"><table><thead><tr><th>Staff</th><th>Task</th><th>Progress</th><th>Status</th><th>Due</th><th /></tr></thead><tbody>
@@ -483,7 +495,7 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
         : <div className="mob">{rows.map(t => <div className="row" key={t.id}>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="who"><div className="av">{ini(t.staffName)}</div><div><div className="nm">{t.staffName}</div><div className="mut">{t.role} · {t.branch}</div></div></div>
-            <div className="meta"><span>{t.kind === "newsr" ? NEW_SR_TITLE : "Other: " + t.remark.slice(0, 40)}</span><StatusTag s={t.status} /></div>
+            <div className="meta"><span>{t.kind === "newsr" ? NEW_SR_TITLE : PRESET_TASKS[t.kind] ? t.title : "Other: " + t.remark.slice(0, 40)}</span><StatusTag s={t.status} /></div>
             <div className="meta">{t.kind === "newsr" && <span>{t.proofs.length}/{t.target || NEW_SR_TARGET} screenshots</span>}<span>Due {dueEl(t)}</span></div>
           </div>{actionBtn(t)}</div>)}</div>}
       <div style={{ height: 14 }} />
