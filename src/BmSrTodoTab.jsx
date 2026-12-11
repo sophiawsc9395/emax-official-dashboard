@@ -63,6 +63,29 @@ const todayStr = () => { const t = new Date(); return `${t.getFullYear()}-${Stri
 const isOpen = s => s === "todo" || s === "redo";
 const needsProofCount = t => t.kind === "newsr" ? (t.target || NEW_SR_TARGET) : (t.proofType === "none" ? 0 : 1);
 
+const WEEK = 7 * 86400000;
+const approvedAt = t => Date.parse(t.reviewedAt || t.submittedAt || t.createdAt || "") || 0;
+const isExpired = t => t.status === "done" && approvedAt(t) && Date.now() - approvedAt(t) > WEEK;
+
+/** Note text: keeps line breaks (so 1. 2. 3. lists work) and makes links clickable. */
+function NoteText({ text }) {
+  const parts = String(text || "").split(/(https?:\/\/[^\s]+)/g);
+  return <>{parts.map((p, i) => /^https?:\/\//.test(p) ? <a key={i} href={p} target="_blank" rel="noreferrer" style={{ color: "#1F3A5F", wordBreak: "break-all" }}>{p}</a> : <span key={i}>{p}</span>)}</>;
+}
+/** In the note box, pressing Enter after "3. something" starts the next line with "4. ". */
+function numberedEnter(e, value, setValue) {
+  if (e.key !== "Enter" || e.shiftKey) return;
+  const el = e.target, pos = el.selectionStart;
+  const lineStart = value.lastIndexOf("\n", pos - 1) + 1;
+  const m = value.slice(lineStart, pos).match(/^(\s*)(\d+)[.)]\s+(.*)$/);
+  if (!m) return;
+  e.preventDefault();
+  if (!m[3].trim()) { setValue(value.slice(0, lineStart) + value.slice(pos)); return; } // empty numbered line + Enter ends the list
+  const ins = "\n" + m[1] + (Number(m[2]) + 1) + ". ";
+  // insertText edits the box natively (keeps the cursor and undo history, and fires onChange).
+  if (!document.execCommand || !document.execCommand("insertText", false, ins)) setValue(value.slice(0, pos) + ins + value.slice(pos));
+}
+
 async function loadTasks() {
   const v = await loadData(BMSR_TODO_KEY);
   return Array.isArray(v) ? v : [];
@@ -215,7 +238,7 @@ function TaskInfo({ t, branchMeta }) {
     <div style={{ marginTop: 16, borderLeft: "4px solid #1F3A5F", background: "#F3F6FA", borderRadius: "0 8px 8px 0", padding: "12px 14px" }}>
       <div style={k}>What to do</div><div style={{ margin: "4px 0 0", fontSize: 14, lineHeight: 1.55, color: "#1F2937", whiteSpace: "pre-wrap" }}>{whatToDo(t)}</div>
     </div>
-    {note && <div style={{ marginTop: 10, fontSize: 13, color: "#4B5563" }}><b style={{ color: "#111827" }}>Note from admin:</b> {t.remark}</div>}
+    {note && <div style={{ marginTop: 12, fontSize: 13.5, color: "#374151" }}><div style={k}>Note from admin</div><div style={{ marginTop: 4, whiteSpace: "pre-wrap", lineHeight: 1.6 }}><NoteText text={t.remark} /></div></div>}
   </>;
 }
 function StatusTag({ s }) {
@@ -278,6 +301,8 @@ function AssignDialog({ people, branchMeta, lockBranch, email, onClose, onSave }
   const branches = [...new Set(people.map(p => p.branch))];
   const shown = people.filter(p => bf === "all" || p.branch === bf);
   const count = Object.values(picked).filter(Boolean).length;
+  // Ticks everyone matching the rule within the branch currently shown in the list.
+  const setAll = (rule, val) => setPicked(prev => { const n = { ...prev }; shown.filter(rule).forEach(p => { n[p.id] = val; }); return n; });
   const preset = PRESET_TASKS[kind];
   const ok = count > 0 && due && (kind === "newsr" ? message.trim() : preset ? true : remark.trim());
   const submit = async () => {
@@ -298,6 +323,12 @@ function AssignDialog({ people, branchMeta, lockBranch, email, onClose, onSave }
     <div className="db">
       <div className="lb">Staff<div className="hint">Active SRs and Branch Managers only. Tick more than one to give everyone the same task.</div></div>
       {!lockBranch && <select value={bf} onChange={e => setBf(e.target.value)} style={{ marginBottom: 8 }}><option value="all">All branches</option>{branches.map(b => <option key={b} value={b}>{branchMeta?.[b]?.name || b}</option>)}</select>}
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+        <button type="button" className="btn sm" onClick={() => setAll(p => p.role === "Branch Manager", true)}>Select all BMs</button>
+        <button type="button" className="btn sm" onClick={() => setAll(p => p.role === "SR", true)}>Select all SRs</button>
+        <button type="button" className="btn sm" onClick={() => setAll(() => true, true)}>Select all</button>
+        <button type="button" className="btn sm" onClick={() => setPicked({})}>Clear</button>
+      </div>
       <div className="plist">
         {shown.length === 0 && <div className="mut" style={{ padding: 12 }}>No active staff found.</div>}
         {shown.map(p => <label key={p.id} className="prow"><input type="checkbox" checked={!!picked[p.id]} onChange={e => setPicked(s => ({ ...s, [p.id]: e.target.checked }))} /><span style={{ flex: 1 }}><b style={{ fontWeight: 600 }}>{p.name}</b> <span className="mut">· {p.role} · {branchMeta?.[p.branch]?.name || p.branch}</span></span></label>)}
@@ -311,12 +342,13 @@ function AssignDialog({ people, branchMeta, lockBranch, email, onClose, onSave }
         <textarea rows={11} value={message} onChange={e => setMessage(e.target.value)} />
       </> : preset ? <>
         <div className="lb">What the staff must do<div className="hint">{preset.todo}</div></div>
-        <div className="lb">Note for staff (optional)<div className="hint">e.g. which product or model, or the new price.</div></div>
-        <textarea rows={3} value={remark} onChange={e => setRemark(e.target.value)} placeholder="e.g. Samsung A16 – new price RM 599" />
+        <div className="lb">Note for staff (optional)<div className="hint">Which products or the new prices. You can number them 1. 2. 3.</div></div>
+        <textarea rows={5} value={remark} onChange={e => setRemark(e.target.value)} onKeyDown={e => numberedEnter(e, remark, setRemark)} placeholder={"e.g.\n1. Samsung A16 – new price RM 599\n2. Redmi 17 – new price RM 649"} />
+        <div className="hint" style={{ marginTop: 4 }}>Tip: type “1. ” and press Enter. The next number is added for you.</div>
         <div className="lb">Proof needed</div><div className="mut" style={{ fontSize: 13 }}>Photo of the printed price tag on display (required)</div>
       </> : <>
         <div className="lb">Admin remark<div className="hint">Tell the staff exactly what to do and what proof to upload.</div></div>
-        <textarea rows={4} value={remark} onChange={e => setRemark(e.target.value)} placeholder="e.g. Take a photo of the shop display and upload it." />
+        <textarea rows={4} value={remark} onChange={e => setRemark(e.target.value)} onKeyDown={e => numberedEnter(e, remark, setRemark)} placeholder="e.g. Take a photo of the shop display and upload it." />
         <div className="lb">Proof needed</div>
         <select value={proofType} onChange={e => setProofType(e.target.value)}><option value="photo">Photo (proof)</option><option value="none">No proof (admin checks it is done)</option></select>
       </>}
@@ -453,6 +485,15 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
 
   const reload = useCallback(async () => setTasks(await loadTasks()), []);
   useEffect(() => { reload(); const id = setInterval(reload, 60000); return () => clearInterval(id); }, [reload]);
+  // Approved tasks disappear after 1 week. Everyone's list hides them; an admin's session also deletes them and their proof photos.
+  useEffect(() => {
+    if (!isAdmin || !tasks || !tasks.some(isExpired)) return;
+    (async () => {
+      const gone = [];
+      const ok = await mutate(list => { list.filter(isExpired).forEach(t => gone.push(...t.proofs)); return list.filter(t => !isExpired(t)); });
+      if (ok) gone.forEach(p => removeOrderFile(p.path));
+    })();
+  }, [tasks, isAdmin]);
 
   // Read-modify-write against the latest saved list so concurrent edits don't clobber each other.
   const mutate = useCallback(async (fn) => {
@@ -477,12 +518,12 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
     return out.sort((a, b) => order.indexOf(a.branch) - order.indexOf(b.branch) || (a.role === "SR") - (b.role === "SR") || a.name.localeCompare(b.name));
   }, [srList, branchMeta, branchId]);
 
-  const base = useMemo(() => (tasks || []).filter(t => !branchId || t.branch === branchId), [tasks, branchId]);
+  const base = useMemo(() => (tasks || []).filter(t => (!branchId || t.branch === branchId) && !isExpired(t)), [tasks, branchId]);
   const inTab = (t, k) => k === "all" || (k === "todo" ? isOpen(t.status) : t.status === k);
   const rows = base.filter(t => inTab(t, tab)
     && (bf === "all" || t.branch === bf)
     && (tf === "all" || t.kind === tf)
-    && (!q.trim() || (t.staffName + " " + t.staffId).toLowerCase().includes(q.trim().toLowerCase())))
+    && (!q.trim() || (t.staffName + " " + t.staffId + " " + (t.remark || "") + " " + (t.title || "")).toLowerCase().includes(q.trim().toLowerCase())))
     .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
   const count = k => base.filter(t => inTab(t, k)).length;
   const overdueList = base.filter(t => isOpen(t.status) && t.due && t.due < todayStr()).sort((a, b) => a.due.localeCompare(b.due));
@@ -530,7 +571,7 @@ export default function BmSrTodoTab({ srList = [], branchMeta = {}, email = "", 
           </button>)}</div>
       </div>
       <div className="filters">
-        <input placeholder="Search by name or ID" value={q} onChange={e => setQ(e.target.value)} />
+        <input placeholder="Search by name, ID or note" value={q} onChange={e => setQ(e.target.value)} />
         {!branchId && <select value={bf} onChange={e => setBf(e.target.value)}><option value="all">All branches</option>{branchOpts.map(b => <option key={b} value={b}>{b}</option>)}</select>}
         <select value={tf} onChange={e => setTf(e.target.value)}><option value="all">All tasks</option><option value="newsr">{NEW_SR_TITLE}</option><option value="price">{PRESET_TASKS.price.title}</option><option value="newprod">{PRESET_TASKS.newprod.title}</option><option value="other">Other</option></select>
       </div>
