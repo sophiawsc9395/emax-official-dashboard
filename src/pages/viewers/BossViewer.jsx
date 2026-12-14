@@ -17,6 +17,7 @@ import StockTransferTab from "../../StockTransferTab.jsx";
 import {SRBMModal,TargetModal,DailyEntry} from "../../App.jsx";
 import { mergeOrderPermissions } from "../../auth/orderRoles.js";
 import BmSrTodoTab from "../../BmSrTodoTab.jsx";
+import RTOStatementsPage,{canDownloadStatements} from "../../RTOStatements.jsx";
 import { RTOSummaryInner, RTOLatePaymentTodoList } from "../../RTOSummary.jsx";
 import ExpectedProfitTable from "../../ExpectedProfitTable.jsx";
 import AttendanceTab, { BranchAttendanceCards } from "../../AttendanceTab.jsx";
@@ -897,6 +898,7 @@ export default function App({elevateOrderAccess=false,isHR=false,isKnockOff=fals
   // view-only for everyone, regardless of any order-page role they hold.
   const [orderPermissions,setOrderPermissions]=useState(null);
   const [currentEmail,setCurrentEmail]=useState(null);
+  const [rtoView,setRtoView]=useState("summary");
   useEffect(()=>{supabase.auth.getSession().then(({data})=>setCurrentEmail(data?.session?.user?.email||null));},[]);
   useEffect(()=>{
     if(!elevateOrderAccess&&!isKnockOff)return;
@@ -1454,7 +1456,12 @@ export default function App({elevateOrderAccess=false,isHR=false,isKnockOff=fals
       {tab==="todoRto"&&<RTOLatePaymentTodoList customers={todoRtoCustomers} branchMeta={bMeta} email={currentEmail}/>}
       {tab==="bmsrTodo"&&!isKnockOff&&!isStockExecOnly&&<div className="fade-in"><BmSrTodoTab srList={srList} branchMeta={bMeta} email={currentEmail}/></div>}
       {tab==="todoRtoHR"&&<RTOLatePaymentTodoListLoader branchMeta={bMeta} email={currentEmail}/>}
-      {tab==="rto"&&<div style={{padding:"12px 4px",minHeight:400}}><RTOSummary branchMeta={bMeta} email={currentEmail}/></div>}
+      {tab==="rto"&&<div style={{padding:"12px 4px",minHeight:400}}>
+        {canDownloadStatements(currentEmail)&&<div style={{display:"flex",gap:8,marginBottom:14,flexWrap:"wrap"}}>
+          {[["summary","Portfolio Summary"],["statements","Customer Statements"]].map(([k,l])=><button key={k} onClick={()=>setRtoView(k)} style={{padding:"9px 14px",fontSize:12.5,fontWeight:600,fontFamily:"Inter,sans-serif",borderRadius:9,cursor:"pointer",border:"1.5px solid #0A1628",background:rtoView===k?"#0A1628":"#fff",color:rtoView===k?"#fff":"#0A1628"}}>{l}</button>)}
+        </div>}
+        {rtoView==="statements"&&canDownloadStatements(currentEmail)?<RTOStatementsPage branchMeta={bMeta}/>:<RTOSummary branchMeta={bMeta} email={currentEmail}/>}
+      </div>}
       {tab==="orders"&&<div className="fade-in"><OrderTab onReturnToOverview={()=>setTab("overview")} branchMeta={bMeta} isAdmin={true} isReadOnly={!((elevateOrderAccess||isKnockOff)&&orderPermissions)} orderPermissions={(elevateOrderAccess||isKnockOff)?orderPermissions:null} srList={srList} email={currentEmail}/></div>}
       {tab==="dailySales"&&<div className="fade-in"><DailySalesTab branchMeta={bMeta} isAdmin={false} canSubmit={false} canVerify={elevateOrderAccess||isKnockOff} email={currentEmail}/></div>}
       {tab==="jclApplications"&&<div className="fade-in"><JCLTab branchMeta={bMeta} isAdmin={elevateOrderAccess} userBranch={null} srList={srList} email={currentEmail}/></div>}

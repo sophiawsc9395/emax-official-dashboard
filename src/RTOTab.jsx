@@ -1,6 +1,7 @@
 import {useState,useEffect,useRef,useMemo} from "react";
 import {listCustomers,getCustomerPayments,getPaymentsForCustomers,saveCustomer as apiSaveCustomer,deleteCustomer as apiDeleteCustomer,updatePayment as apiUpdatePayment} from "./storage/rtoApi.js";
 import {RTOSummaryInner as RTOSummary} from "./RTOSummary.jsx";
+import RTOStatementsPage,{StatementButton,canDownloadStatements} from "./RTOStatements.jsx";
 
 const BRANCH_ORDER=["KM","T1","TW2","TW1","LD","KB","T5","ITCC","TENOM","HQ"];
 const MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -174,7 +175,7 @@ function CustomerForm({initial,branchMeta,onSave,onCancel}){
   );
 }
 
-function PaymentSchedule({customer,onUpdate,isSophia}){
+function PaymentSchedule({customer,onUpdate,isSophia,canStatement}){
   const now=new Date();
   const currentKey=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`;
   const schedule=genSchedule(customer);
@@ -296,6 +297,7 @@ function PaymentSchedule({customer,onUpdate,isSophia}){
       </div>
       <div style={{display:"flex",gap:10,marginBottom:16,flexWrap:"wrap"}}>
         <PBtn onClick={downloadPhoto}>{Ic.download} Download Summary as Photo</PBtn>
+        {canStatement&&<StatementButton customer={customer} payments={payments} small={false}/>}
       </div>
       {/* Payment marking */}
       <div style={{...card}}>
@@ -494,11 +496,13 @@ export default function RTOTab({branchMeta,email}){
           <div style={{fontSize:12,color:C.textLight,marginTop:4}}>{customers.length} customer{customers.length===1?"":"s"} on record</div>
         </div>
         <div style={{display:"flex",gap:8}}>
+          {canDownloadStatements(email)&&<GBtn onClick={()=>setView(view==="statements"?"list":"statements")} style={view==="statements"?{background:C.navy,color:"#fff",border:`1.5px solid ${C.navy}`}:{}}>{view==="statements"?"Back to Customer List":"Customer Statements"}</GBtn>}
           <GBtn onClick={()=>setView(view==="summary"?"list":"summary")} style={view==="summary"?{background:C.navy,color:"#fff",border:`1.5px solid ${C.navy}`}:{}}>{view==="summary"?"Back to Customer List":"View Portfolio Summary"}</GBtn>
           {isSophia&&<GBtn onClick={()=>setView(view==="todo"?"list":"todo")} style={view==="todo"?{background:"#B45309",color:"#fff",border:"1.5px solid #B45309"}:{}}>{view==="todo"?"Back to Customer List":"View To-Do List"}</GBtn>}
         </div>
       </div>
 
+      {view==="statements"&&canDownloadStatements(email)&&<RTOStatementsPage branchMeta={branchMeta}/>}
       {view==="summary"&&(summaryCustomers?<RTOSummary customers={summaryCustomers} branchMeta={branchMeta} email={email}/>:<div style={{padding:40,textAlign:"center",color:C.textLight,fontSize:13}}>Loading portfolio summary…</div>)}
       {view==="todo"&&isSophia&&(()=>{
         if(!summaryCustomers)return<div style={{padding:40,textAlign:"center",color:C.textLight,fontSize:13}}>Loading…</div>;
@@ -595,7 +599,7 @@ export default function RTOTab({branchMeta,email}){
 
         {/* Right: detail */}
         <div>
-          {selected&&<PaymentSchedule customer={selected} isSophia={isSophia} onUpdate={(key,data)=>updatePayment(selected.id,key,data)}/>}
+          {selected&&<PaymentSchedule customer={selected} isSophia={isSophia} canStatement={canDownloadStatements(email)} onUpdate={(key,data)=>updatePayment(selected.id,key,data)}/>}
           {!selected&&selectedId&&<div style={{...card,textAlign:"center",padding:"60px 20px",color:C.textLight,fontSize:13}}>Loading payment schedule…</div>}
           {!selected&&!selectedId&&<div style={{...card,textAlign:"center",padding:"60px 20px",color:C.textLight,fontSize:13}}>Select a customer to view their payment schedule and summary.</div>}
         </div>
