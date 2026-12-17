@@ -10,7 +10,7 @@ import { listCustomers, getPaymentsForCustomers } from "./storage/rtoApi.js";
 import { genSchedule } from "./RTOTab.jsx";
 import {
   SOPHIA_EMAIL, INVOICE_CHANGED_EVENT, SOPHIA_TODO_KEY,
-  buildInvoice, withInvoiceNo, renderInvoicePdf, pdfFileFor, qrModules,
+  buildInvoice, withInvoiceNo, renderInvoicePdf, pdfFileFor, invoiceFileName, qrModules,
   loadProducts, saveProducts, parseProductExcel,
   loadInvoiceSettings, saveInvoiceSettings, allocateInvoiceNumber, releaseInvoiceNumber,
   loadSophiaTodos, mutateSophiaTodos, invoiceNoFor, yyMMOf, invoiceTypeOf,
@@ -89,10 +89,10 @@ function CopyBtn({ text, label = "Copy", style }) {
 export { CopyBtn };
 
 async function downloadOps(ops, invoiceNo) {
-  const blob = await renderInvoicePdf(ops);
+  const blob = await renderInvoicePdf(ops, invoiceNo);
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = invoiceNo.replace(/\//g, "_") + ".pdf";
+  a.download = invoiceFileName(invoiceNo);
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }

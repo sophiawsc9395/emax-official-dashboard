@@ -1802,7 +1802,8 @@ function ActionPanel({order,isAdmin,onUpdate,allOrders,forceViewOnly=false,order
     const rf={};
     const fileEntries=Object.entries(files).filter(([,f])=>f);
     await Promise.all(fileEntries.map(async([k,f])=>{
-      rf[k]=Array.isArray(f)?await Promise.all(f.map(x=>readFile(x,order.id))):await readFile(f,order.id);
+      const asInv=x=>(k==="invoice"&&nextDef.needsInvoiceNo&&invoiceNo.trim()&&x&&x.name)?new File([x],invoiceNo.trim().replace(/[\/\\]+/g,"_")+(/\.[A-Za-z0-9]+$/.exec(x.name)||[".pdf"])[0],{type:x.type}):x;
+      rf[k]=Array.isArray(f)?await Promise.all(f.map(x=>readFile(asInv(x),order.id))):await readFile(asInv(f),order.id);
     }));
     const totalBytes=Object.values(rf).reduce((sum,fl)=>sum+(Array.isArray(fl)?fl.reduce((s2,x)=>s2+(x?.data?.length||0),0):(fl?.data?.length||0)),0);
     if(totalBytes>4*1024*1024){

@@ -422,9 +422,10 @@ async function tryEmbedTahoma(doc) {
   } catch { return false; }
 }
 
-export async function renderInvoicePdf(ops) {
+export async function renderInvoicePdf(ops, invoiceNo = "") {
   const { jsPDF } = await loadJsPdf();
   const doc = new jsPDF({ unit: "pt", format: "letter", compress: true });
+  doc.setProperties({ title: invoiceNo || "Tax Invoice", subject: "Tax Invoice", author: "EMAX NETWORK SDN BHD", creator: "EMAX NETWORK SDN BHD" });
   const realTahoma = await tryEmbedTahoma(doc);
   doc.setLineWidth(0.75);
   for (const o of ops) {
@@ -447,11 +448,30 @@ export async function renderInvoicePdf(ops) {
       doc.text(o.t, x, o.y, cs ? { charSpace: cs } : undefined);
     }
   }
-  return doc.output("blob");
+  return hidePdfProducer(doc, invoiceNo);
 }
 
+/** Replaces the "Producer (jsPDF x.y.z)" file property with the company name
+ *  (same byte length, so the PDF stays valid) and sets title / author. */
+function hidePdfProducer(doc, invoiceNo) {
+  const buf = new Uint8Array(doc.output("arraybuffer"));
+  let txt = "";
+  for (let i = 0; i < buf.length; i += 0x8000) txt += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+  const m = txt.match(/\/Producer \((jsPDF[^)]*)\)/);
+  if (m) {
+    const label = m[1].length >= 20 ? "EMAX NETWORK SDN BHD" : m[1].length >= 12 ? "EMAX NETWORK" : "EMAX";
+    const name = label.padEnd(m[1].length, " ");
+    const at = m.index + "/Producer (".length;
+    for (let i = 0; i < name.length; i++) buf[at + i] = name.charCodeAt(i);
+  }
+  return new Blob([buf], { type: "application/pdf" });
+}
+
+/** File name = the invoice number ("/" is not allowed in file names, so EM/IN-2612/00155 becomes EM_IN-2612_00155.pdf). */
+export const invoiceFileName = (invoiceNo) => String(invoiceNo || "invoice").replace(/[\/\\]+/g, "_") + ".pdf";
+
 export async function pdfFileFor(ops, invoiceNo) {
-  const blob = await renderInvoicePdf(ops);
-  const name = invoiceNo.replace(/\//g, "_") + ".pdf";
+  const blob = await renderInvoicePdf(ops, invoiceNo);
+  const name = invoiceFileName(invoiceNo);
   return new File([blob], name, { type: "application/pdf" });
 }

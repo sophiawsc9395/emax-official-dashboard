@@ -267,7 +267,12 @@ function extForName(name) {
 
 // blob: a Blob/File. name: original filename (for display + extension).
 export async function uploadOrderFile(orderId, blob, name) {
-  const path = `${orderId}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${extForName(name)}`;
+  // Keep the readable file name as the last path segment so a saved/downloaded
+  // file is named after it (e.g. EM_IN-2612_00155.pdf), not a random id.
+  const safe = String(name || "").replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+|_+$/g, "").slice(-80);
+  const path = safe
+    ? `${orderId}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}/${safe}`
+    : `${orderId}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${extForName(name)}`;
   const { error } = await supabase.storage.from(BUCKET).upload(path, blob, {
     upsert: false,
     contentType: blob.type || undefined,
