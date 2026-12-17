@@ -512,7 +512,7 @@ export function InvoiceActionsPage({ email, onOpenOrder }) {
   </div>;
 }
 
-const TD_CSS = `.td-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.td-cols{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}
+const TD_CSS = `.td-kpi-click{transition:box-shadow .15s,border-color .15s}.td-kpi-click:hover{border-color:#9FB0CC!important;box-shadow:0 4px 14px rgba(10,22,40,.10)}.td-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.td-cols{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}
 @media(max-width:1000px){.td-kpis{grid-template-columns:repeat(2,1fr)}}@media(max-width:860px){.td-cols{grid-template-columns:1fr}.td-hero h1{font-size:24px!important}}@media(max-width:520px){.td-kpis{grid-template-columns:repeat(2,1fr)}}`;
 const tdCard = { background: "#fff", border: "1px solid #E6EAF0", borderRadius: 18, padding: "20px 22px" };
 function TdPri({ level, n }) {
@@ -520,7 +520,7 @@ function TdPri({ level, n }) {
   return <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "22px 0 4px", padding: "7px 12px", borderRadius: 9, background: m[2], border: `1px solid ${m[3]}`, color: m[1], fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em" }}>
     <span style={{ width: 9, height: 9, borderRadius: "50%", background: m[1] }} />{m[0]}<span style={{ marginLeft: "auto", background: m[1], color: "#fff", borderRadius: 99, padding: "1px 9px", fontSize: 11 }}>{n}</span></div>;
 }
-function TdGroup({ title, children }) { return <div><TdSec>{title.toUpperCase()}</TdSec>{children}</div>; }
+function TdGroup({ title, children, id }) { return <div id={id}><TdSec>{title.toUpperCase()}</TdSec>{children}</div>; }
 function TdSec({ children }) { return <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".09em", color: C.textLight, margin: "18px 0 6px" }}>{children}</div>; }
 function TdRow({ n, alert, done, title, sub, note, onOpen, onDone }) {
   return <div onClick={onOpen} style={{ display: "flex", alignItems: "center", gap: 14, padding: "11px 0", borderTop: "1px solid #EEF1F6", cursor: onOpen ? "pointer" : "default" }}>
@@ -534,8 +534,8 @@ function TdRow({ n, alert, done, title, sub, note, onOpen, onDone }) {
     {onOpen && <span style={{ fontSize: 12.5, fontWeight: 700, color: C.navy, whiteSpace: "nowrap" }}>Open ›</span>}
   </div>;
 }
-function TdKpi({ label, value, sub, hot }) {
-  return <div style={{ background: "#fff", border: "1px solid #E6EAF0", borderRadius: 16, padding: "14px 16px" }}>
+function TdKpi({ label, value, sub, hot, onClick }) {
+  return <div onClick={onClick} className={onClick ? "td-kpi-click" : undefined} title={onClick ? "Open" : undefined} style={{ background: "#fff", border: "1px solid #E6EAF0", borderRadius: 16, padding: "14px 16px", cursor: onClick ? "pointer" : "default" }}>
     <div style={{ fontSize: 11, fontWeight: 700, color: C.textMid }}>{label}</div>
     <div style={{ fontSize: 26, fontWeight: 800, margin: "6px 0 4px", color: hot && value > 0 ? "#B91C1C" : C.navy }}>{value}</div>
     <div style={{ fontSize: 11, color: C.textLight }}>{sub}</div></div>;
@@ -606,14 +606,14 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
         <div style={{ width: 74, height: 74, borderRadius: "50%", background: C.navy, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 20 }}>{pct}%<span style={{ fontSize: 8.5, fontWeight: 700, color: "#AEB8C9", letterSpacing: ".06em" }}>DONE TODAY</span></div></div>
     </div>
     <div className="td-kpis">
-      <TdKpi label="Invoices to post" value={toPost.length} sub="new billing requests" />
-      <TdKpi label="Branch reported mistake" value={reported.length} sub="fix & post again" hot />
-      <TdKpi label="Bills for AutoCount" value={openBills.length} sub="posted, not billed yet" />
-      <TdKpi label="Purchase Orders" value={po} sub="quotes waiting" />
-      <TdKpi label="RTO invoices to open" value={rto} sub="paid, invoice not opened" />
-      <TdKpi label="Daily Payments" value={dpTotal} sub="need attention" />
-      <TdKpi label="Applications" value={work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending : 0} sub="JCL & Chailease: new / device amendment" />
-      <TdKpi label="Order page" value={work ? work.portal : 0} sub="Chailease portal submission" />
+      <TdKpi label="Invoices to post" value={toPost.length} sub="new billing requests" onClick={() => extras.onGo?.("invoiceActions")} />
+      <TdKpi label="Branch reported mistake" value={reported.length} sub="fix & post again" hot onClick={() => extras.onGo?.("invoiceActions")} />
+      <TdKpi label="Bills for AutoCount" value={openBills.length} sub="posted, not billed yet" onClick={() => document.getElementById("td-open-bills")?.scrollIntoView({ behavior: "smooth", block: "center" })} />
+      <TdKpi label="Purchase Orders" value={po} sub="quotes waiting" onClick={() => extras.onGo?.("purchaseOrder")} />
+      <TdKpi label="RTO invoices to open" value={rto} sub="paid, invoice not opened" onClick={() => { try { sessionStorage.setItem("rtoView", "todo"); } catch { /* */ } extras.onGo?.("rto"); }} />
+      <TdKpi label="Daily Payments" value={dpTotal} sub="need attention" onClick={() => extras.onGo?.("dailyPayment")} />
+      <TdKpi label="Applications" value={work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending : 0} sub="JCL & Chailease: new / device amendment" onClick={() => extras.onGo?.(work && work.jclNew + work.jclAmend > 0 ? "jclApplications" : "chaileaseApplications")} />
+      <TdKpi label="Order page" value={work ? work.portal : 0} sub="Chailease portal submission" onClick={() => { try { sessionStorage.setItem("orderView", "list"); sessionStorage.setItem("orderFilter", "chaileasePortal"); } catch { /* */ } extras.onGo?.("orders"); }} />
     </div>
     <div className="td-cols">
       <div style={tdCard}>
@@ -634,7 +634,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
         {dpHighN > 0 && <TdGroup title="Daily payments — Dojo & Espace"><TdRow n={dpHighN} alert title="Payments need attention" sub={dpHigh.filter(x => x.count > 0).map(x => `${x.label}: ${x.count}`).join(" · ")} onOpen={() => extras.onGo?.("dailyPayment")} /></TdGroup>}
 
         {(openBills.length + (wsDue ? 1 : 0) + po) > 0 && <TdPri level="mid" n={openBills.length + (wsDue ? 1 : 0) + po} />}
-        {openBills.length > 0 && <TdGroup title="Open bill for AutoCount">{openBills.map((t, i) => <TdRow key={t.id} n={i + 1} title="Open bill in EMAX AutoCount" sub={`${t.customer} · ${t.branch} · ${t.invoiceNo}`} note={t.note} onOpen={() => onOpenOrder(t.orderId)} onDone={() => fin(t.id)} />)}</TdGroup>}
+        {openBills.length > 0 && <TdGroup id="td-open-bills" title="Open bill for AutoCount">{openBills.map((t, i) => <TdRow key={t.id} n={i + 1} title="Open bill in EMAX AutoCount" sub={`${t.customer} · ${t.branch} · ${t.invoiceNo}`} note={t.note} onOpen={() => onOpenOrder(t.orderId)} onDone={() => fin(t.id)} />)}</TdGroup>}
         {wsDue && <TdGroup title="Invoice descriptions"><TdRow n={1} title="Upload AutoCount “Inventory Physical Worksheet” export" sub={prods?.uploadedAt ? `Used for invoice descriptions · last uploaded ${new Date(prods.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Used for invoice descriptions · not uploaded yet"} onOpen={() => setWsOpen(true)} /></TdGroup>}
         {po > 0 && <TdGroup title="Purchase order"><TdRow n={po} title="Submitted quotes waiting" sub="Purchase Order page" onOpen={() => extras.onGo?.("purchaseOrder")} /></TdGroup>}
 
