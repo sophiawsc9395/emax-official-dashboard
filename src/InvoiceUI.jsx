@@ -405,7 +405,7 @@ async function loadWork() {
     return {
       fresh: a.filter(x => x.step === 1 && !(x.amendmentRequestedDate && !x.amendmentRespondedDate)).length,
       amend: a.filter(x => x.step === 6).length,
-      pending: a.filter(x => x.step === 7).length,
+      pending: a.filter(x => x.step === 2).length, // Chailease: cases at "Submitted to Chailease"
     };
   };
   const j = cnt(jcl), c = cnt(ch);
@@ -628,7 +628,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
           {work.jclNew > 0 && <TdRow n={work.jclNew} alert title="JCL — new application" sub="Review and submit to JCL" onOpen={() => extras.onGo?.("jclApplications")} />}
           {work.jclAmend > 0 && <TdRow n={work.jclAmend} alert title="JCL — device amendment" sub="Resubmit to JCL after the branch changed the device" onOpen={() => extras.onGo?.("jclApplications")} />}
           {work.chNew > 0 && <TdRow n={work.chNew} alert title="Chailease — new application" sub="Review and submit to Chailease" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
-          {work.chPending > 0 && <TdRow n={work.chPending} alert title="Chailease — pending customer submission" sub="Waiting for the customer to submit — mark it once submitted" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
+          {work.chPending > 0 && <TdRow n={work.chPending} alert title="Chailease — submitted, waiting for result" sub="Update each case: Approved, Rejected or Follow-Up" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
           {work.chAmend > 0 && <TdRow n={work.chAmend} alert title="Chailease — device amendment" sub="Resubmit to Chailease after the branch changed the device" onOpen={() => extras.onGo?.("chaileaseApplications")} />}</TdGroup>}
         {portalN > 0 && <TdGroup title="Order page"><TdRow n={portalN} alert title="Chailease portal submission" sub="Upload the customer's collection proof to the Chailease portal" onOpen={() => { try { sessionStorage.setItem("orderView", "list"); sessionStorage.setItem("orderFilter", "chaileasePortal"); } catch { /* */ } extras.onGo?.("orders"); }} /></TdGroup>}
         {dpHighN > 0 && <TdGroup title="Daily payments — Dojo & Espace"><TdRow n={dpHighN} alert title="Payments need attention" sub={dpHigh.filter(x => x.count > 0).map(x => `${x.label}: ${x.count}`).join(" · ")} onOpen={() => extras.onGo?.("dailyPayment")} /></TdGroup>}
