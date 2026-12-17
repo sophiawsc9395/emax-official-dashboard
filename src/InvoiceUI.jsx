@@ -512,7 +512,7 @@ export function InvoiceActionsPage({ email, onOpenOrder }) {
   </div>;
 }
 
-const TD_CSS = `.td-kpi-click{transition:box-shadow .15s,border-color .15s}.td-kpi-click:hover{border-color:#9FB0CC!important;box-shadow:0 4px 14px rgba(10,22,40,.10)}.td-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.td-cols{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}
+const TD_CSS = `.td-kpi-click{transition:box-shadow .15s,border-color .15s}.td-kpi-click:hover{border-color:#9FB0CC!important;box-shadow:0 4px 14px rgba(10,22,40,.10)}.td-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.td-cols{display:grid;grid-template-columns:1fr;gap:14px;align-items:start}
 @media(max-width:1000px){.td-kpis{grid-template-columns:repeat(2,1fr)}}@media(max-width:860px){.td-cols{grid-template-columns:1fr}.td-hero h1{font-size:24px!important}}@media(max-width:520px){.td-kpis{grid-template-columns:repeat(2,1fr)}}`;
 const tdCard = { background: "#fff", border: "1px solid #E6EAF0", borderRadius: 18, padding: "20px 22px" };
 function TdPri({ level, n }) {
@@ -601,9 +601,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
     <div className="td-hero" style={{ background: C.navy, color: "#fff", borderRadius: 20, padding: "26px 30px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
       <div><div style={{ color: "#AEB8C9", fontWeight: 600, fontSize: 13 }}>{dateLong}</div>
         <h1 style={{ margin: "6px 0 8px", fontSize: 30, letterSpacing: "-.5px", fontWeight: 800 }}>{greet}, Sophia.</h1>
-        <div style={{ fontSize: 15, color: "#C9D2E1" }}><b style={{ color: "#fff" }}>{loading ? "…" : waiting} task{waiting === 1 ? "" : "s"}</b> waiting{!loading && highN > 0 && <> · <span style={{ color: "#FCA5A5", fontWeight: 800 }}>{highN} high priority</span></>} · <span style={{ color: "#6EE7A0", fontWeight: 700 }}>{doneN} done today</span></div></div>
-      <div style={{ width: 92, height: 92, borderRadius: "50%", background: `conic-gradient(#fff 0 ${pct}%, #24344F 0)`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-        <div style={{ width: 74, height: 74, borderRadius: "50%", background: C.navy, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 20 }}>{pct}%<span style={{ fontSize: 8.5, fontWeight: 700, color: "#AEB8C9", letterSpacing: ".06em" }}>DONE TODAY</span></div></div>
+        <div style={{ fontSize: 15, color: "#C9D2E1" }}><b style={{ color: "#fff" }}>{loading ? "…" : waiting} task{waiting === 1 ? "" : "s"}</b> waiting{!loading && highN > 0 && <> · <span style={{ color: "#FCA5A5", fontWeight: 800 }}>{highN} high priority</span></>}</div></div>
     </div>
     <div className="td-kpis">
       <TdKpi label="Invoices to post" value={toPost.length} sub="new billing requests" onClick={() => extras.onGo?.("invoiceActions")} />
@@ -642,13 +640,6 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
         {rto > 0 && <TdGroup title="Rent to own"><TdRow n={rto} title="Open invoices in AutoCount" sub="Payment received, invoice not yet opened" onOpen={() => { try { sessionStorage.setItem("rtoView", "todo"); } catch { /* */ } extras.onGo?.("rto"); }} /></TdGroup>}
         {dpLowN > 0 && <TdGroup title="Daily payments — Emax & Mini Impian"><TdRow n={dpLowN} title="Payments need attention" sub={dpLow.filter(x => x.count > 0).map(x => `${x.label}: ${x.count}`).join(" · ")} onOpen={() => extras.onGo?.("dailyPayment")} /></TdGroup>}
         {repDays.length > 0 && <TdGroup title="Today">{repDays.map(d => <TdRow key={d} n={1} title="Complete the Daily Financial Report" sub={new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} onOpen={extras.onOpenDailyReport} onDone={() => markReportDone(d)} />)}</TdGroup>}
-      </div>
-      <div style={{ ...tdCard, background: doneN ? "#fff" : "#FDFDFB" }}>
-        <div style={{ fontSize: 18, fontWeight: 800, color: C.navy, display: "flex", alignItems: "center", gap: 10 }}>Done today <span style={{ background: "#E7F6EC", color: C.green, borderRadius: 99, fontSize: 11, padding: "3px 10px", fontWeight: 800 }}>{doneN}</span></div>
-        {doneN === 0 ? <div style={{ color: "#6B7689", fontSize: 13.5, lineHeight: 1.6, background: "#FAFBFC", borderRadius: 12, padding: 14, marginTop: 12 }}>Nothing finished yet today. Completed work shows up here automatically.</div>
-          : <div style={{ marginTop: 6 }}>
-            {reportDoneToday && <TdRow n="✓" done title="Daily Financial Report" sub="Completed today" />}
-            {doneToday.map(t => <TdRow key={t.id} n="✓" done title="Opened bill in EMAX AutoCount" sub={`${t.customer} · ${t.invoiceNo}`} onOpen={() => onOpenOrder(t.orderId)} />)}</div>}
       </div>
     </div>
     {wsOpen && <InvoiceSettingsModal email={email} onClose={() => { setWsOpen(false); refresh(); }} />}

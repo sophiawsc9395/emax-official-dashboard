@@ -1705,14 +1705,15 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
       <GBtn onClick={()=>bulkFixAgreementFee(needsFeeFix)} style={{fontSize:11,padding:"6px 12px"}}>Update to RM108</GBtn>
     </div>}
 
-    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(150px,1fr))",gap:10,marginBottom:14}}>
+    <style>{`.ch-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}@media(max-width:760px){.ch-steps{grid-template-columns:repeat(2,minmax(0,1fr))}}`}</style>
+    <div className="ch-steps">
       {STEPS.map(s=>{
         const active=stepFilter===s.step;
         const count=stepCounts[s.step]||0;
         return<div key={s.step} onClick={()=>setStepFilter(active?"all":s.step)} style={{...card,border:`1px solid ${active?s.color:C.border}`,borderTop:`3px solid ${s.color}`,padding:"12px 14px 11px",display:"flex",flexDirection:"column",gap:9,cursor:"pointer",boxShadow:active?`0 0 0 1.5px ${s.color}, 0 6px 16px rgba(10,22,40,.08)`:card.boxShadow,transition:"all .12s"}}>
           <div style={{width:30,height:30,borderRadius:8,background:s.bg,color:s.color,display:"flex",alignItems:"center",justifyContent:"center"}}>{STEP_ICONS[s.step]}</div>
           <div>
-            <div style={{fontSize:9.5,fontWeight:700,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.04em",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",marginBottom:3}}>{s.label}</div>
+            <div style={{fontSize:9.5,fontWeight:700,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.04em",lineHeight:1.25,marginBottom:3}}>{s.label}</div>
             <div style={{fontSize:21,fontWeight:800,color:count?C.navy:"#C3CCDA",lineHeight:1}}>{count}</div>
           </div>
         </div>;
