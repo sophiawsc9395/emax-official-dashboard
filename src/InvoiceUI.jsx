@@ -191,8 +191,8 @@ export function InvoiceSplit({ order, onUpdate, children }) {
       if (ok === false) throw new Error("save failed");
       if (!posted) {
         await mutateSophiaTodos(list => [{ id: newId(), orderId: order.id, invoiceNo: invNo, customer: order.billingData?.customerFullName || order.customerName, branch: order.branch, createdAt: new Date().toISOString(), status: "todo" }, ...list]);
-      } else if (myTodo && myTodo.status === "done") {
-        await mutateSophiaTodos(list => list.map(x => x.orderId === order.id ? { ...x, status: "todo", doneAt: null, note: `Invoice corrected (v${version}) — update the bill in AutoCount` } : x));
+      } else if (myTodo) {
+        await mutateSophiaTodos(list => list.map(x => x.orderId === order.id ? { ...x, invoiceNo: invNo, ...(x.status === "done" ? { status: "todo", doneAt: null, note: `Invoice corrected (v${version}) — update the bill in AutoCount` } : (invNo !== x.invoiceNo ? { note: `Invoice number changed to ${invNo}` } : {})) } : x));
       }
     } catch (e) {
       console.error(e);
@@ -673,6 +673,7 @@ function OpenBillModal({ task, branchMeta, onClose, onDone }) {
       try {
         const [o, products] = await Promise.all([getOrder(task.orderId), loadProducts()]);
         if (!o) throw new Error("Order not found");
+        if (o.invoiceNo && o.invoiceNo !== task.invoiceNo) mutateSophiaTodos(list => list.map(x => x.id === task.id ? { ...x, invoiceNo: o.invoiceNo } : x)).catch(() => {});
         const bd = o.billingData || {};
         const inv = await buildInvoice({ order: o, products, invoiceNo: o.invoiceNo || task.invoiceNo });
         const d = String(bd.billingDate || "").split("-");
