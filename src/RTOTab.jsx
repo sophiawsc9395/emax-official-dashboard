@@ -474,6 +474,7 @@ export default function RTOTab({branchMeta,email}){
     const paidCount=schedule.filter(s=>newPayments[s.key]?.paid).length;
     const totalReceived=schedule.reduce((sum,s)=>sum+amountReceivedFor(s,newPayments[s.key]),0);
     const result=await apiUpdatePayment(customerId,schedKey,payData,{paidCount,totalReceived});
+    try{window.dispatchEvent(new Event("invoice-data-changed"));}catch(e){}
     if(!result.ok){alert(`Save failed — please try again.${result.error?.message?`\n\n(${result.error.message})`:""}`);return;}
     setPaymentsCache(p=>({...p,[customerId]:newPayments}));
     setListPayments(p=>({...p,[customerId]:newPayments}));

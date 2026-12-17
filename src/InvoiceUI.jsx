@@ -411,7 +411,7 @@ export function useInvoiceBadges(enabled) {
   return counts;
 }
 /** RTO payments received whose invoice hasn't been opened yet (the RTO page's "View To-Do List"). */
-export function useRtoInvoiceCount(enabled) {
+export function useRtoInvoiceCount(enabled, tab) {
   const [n, setN] = useState(0);
   useEffect(() => {
     if (!enabled) return;
@@ -419,17 +419,22 @@ export function useRtoInvoiceCount(enabled) {
     const run = async () => {
       try {
         const headers = await listCustomers();
+        if (!headers.length) return; // not signed in yet / failed — keep last value
         const byId = await getPaymentsForCustomers(headers.map(c => c.id));
+        if (!Object.keys(byId).length) return; // query failed or not ready — keep last value
         let c = 0;
         headers.forEach(h => { const cu = { ...h, payments: byId[h.id] || {} }; genSchedule(cu).forEach(s => { const p = cu.payments[s.key]; if (p?.paid && !p?.invOpened) c++; }); });
         if (!dead) setN(c);
       } catch { /* keep last */ }
     };
     run();
-    const id = setInterval(run, 300000);
+    const id = setInterval(run, 120000);
+    const rch = supabase.channel("rto-invoice-notify").on("postgres_changes", { event: "*", schema: "public", table: "rto_payments" }, () => setTimeout(run, 600)).subscribe();
+    const { data: sub } = supabase.auth.onAuthStateChange(() => { setTimeout(run, 400); });
     window.addEventListener("focus", run);
-    return () => { dead = true; clearInterval(id); window.removeEventListener("focus", run); };
-  }, [enabled]);
+    window.addEventListener(INVOICE_CHANGED_EVENT, run);
+    return () => { dead = true; clearInterval(id); supabase.removeChannel(rch); sub?.subscription?.unsubscribe?.(); window.removeEventListener("focus", run); window.removeEventListener(INVOICE_CHANGED_EVENT, run); };
+  }, [enabled, tab]);
   return n;
 }
 export function SideBadge({ n }) {
@@ -501,7 +506,19 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
     const [t, d, o] = await Promise.all([loadSophiaTodos(), loadReportDone(), listInvoiceActionOrders().catch(() => [])]);
     setTodos(t); setReportDone(d); setOrders(o);
   }, []);
-  useEffect(() => { refresh(); window.addEventListener(INVOICE_CHANGED_EVENT, refresh); return () => window.removeEventListener(INVOICE_CHANGED_EVENT, refresh); }, [refresh]);
+  const [, setTick] = useState(0);
+  // Live page: refreshes the moment an order / to-do changes anywhere (like the Purchase Order page),
+  // and rolls over at midnight so "today" items reset by themselves.
+  useEffect(() => {
+    refresh();
+    window.addEventListener(INVOICE_CHANGED_EVENT, refresh);
+    const ch = supabase.channel("sophia-todo-page")
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "app_storage", filter: `key=in.(${SOPHIA_TODO_KEY},${DAILY_REPORT_KEY})` }, refresh)
+      .subscribe();
+    const id = setInterval(() => { setTick(x => x + 1); refresh(); }, 60000);
+    return () => { window.removeEventListener(INVOICE_CHANGED_EVENT, refresh); supabase.removeChannel(ch); clearInterval(id); };
+  }, [refresh]);
   if (!isSophiaEmail(email)) return null;
   const today = ymd(new Date());
   const isToday = iso => iso && ymd(new Date(iso)) === today;

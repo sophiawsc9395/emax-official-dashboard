@@ -3954,7 +3954,7 @@ export default function App(){
   const isSophiaMe=(currentEmail||"").toLowerCase()==="sophiawsc9395@gmail.com";
   const SIDEBAR_STRUCTURE=[
     {id:"overview",label:"Overview"},
-    ...(isSophiaMe?[{id:"invoiceActions",label:"Invoice Actions"},{id:"sophiaTodo",label:"My To-Do"}]:[]),
+    ...(isSophiaMe?[{id:"invoiceActions",label:"Invoice Actions"}]:[]),
     ...(canSeeTodoList?[{group:"todoList",label:"To Do List",children:[
       {id:"todoPickup",label:"Pickup Reminder"},
       {id:"todoRto",label:"RTO Payment Reminder"},
@@ -4033,7 +4033,7 @@ export default function App(){
   const pendingDailyPaymentCount=Object.values(pendingDailyPaymentByCompany).reduce((a,b)=>a+b,0);
   // Sophia-only: invoices to post / branch-reported mistakes, and her AutoCount To-Do.
   const invBadges=useInvoiceBadges(isSophiaMe);
-  const rtoInvoiceCount=useRtoInvoiceCount(isSophiaMe);
+  const rtoInvoiceCount=useRtoInvoiceCount(isSophiaMe,tab);
 
   // Sidebar badge on Purchase Order — count of orders currently sitting
   // in the Submitted stage (quotes in, waiting on the approver to proceed)
@@ -4093,6 +4093,12 @@ export default function App(){
             </select>
           </div>}
 
+          {isSophiaMe&&(()=>{const n=invBadges.todos+invBadges.daily+invBadges.actions+submittedPurchaseOrderCount+pendingDailyPaymentCount+rtoInvoiceCount;const on=tab==="sophiaTodo";return <button onClick={()=>setTab("sophiaTodo")} title="My To-Do"
+            style={{display:"flex",alignItems:"center",gap:7,height:30,padding:"0 11px",border:`1px solid ${on?"rgba(255,255,255,.55)":"rgba(255,255,255,.2)"}`,borderRadius:7,background:on?"rgba(255,255,255,.18)":"rgba(255,255,255,.08)",color:"#fff",cursor:"pointer",fontSize:11.5,fontWeight:700,fontFamily:"Inter,sans-serif",flexShrink:0}}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            My To-Do
+            {n>0&&<span style={{minWidth:17,height:17,padding:"0 5px",borderRadius:9,background:"#DC2626",color:"#fff",fontSize:10,fontWeight:800,display:"flex",alignItems:"center",justifyContent:"center"}}>{n}</span>}
+          </button>;})()}
           <button onClick={()=>setSidebarOpen(o=>!o)} title={sidebarOpen?"Collapse menu":"Expand menu"}
             style={{display:"flex",alignItems:"center",justifyContent:"center",width:30,height:30,border:"1px solid rgba(255,255,255,.15)",borderRadius:7,background:"rgba(255,255,255,.06)",cursor:"pointer",flexShrink:0}}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
