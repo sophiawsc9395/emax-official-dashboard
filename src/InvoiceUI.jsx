@@ -490,8 +490,8 @@ export function InvoiceActionsPage({ email, onOpenOrder }) {
   </div>;
 }
 
-const TD_CSS = `.td-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:14px 0}.td-cols{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}
-@media(max-width:1000px){.td-kpis{grid-template-columns:repeat(3,1fr)}}@media(max-width:860px){.td-cols{grid-template-columns:1fr}.td-hero h1{font-size:24px!important}}@media(max-width:520px){.td-kpis{grid-template-columns:repeat(2,1fr)}}`;
+const TD_CSS = `.td-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.td-cols{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}
+@media(max-width:1000px){.td-kpis{grid-template-columns:repeat(2,1fr)}}@media(max-width:860px){.td-cols{grid-template-columns:1fr}.td-hero h1{font-size:24px!important}}@media(max-width:520px){.td-kpis{grid-template-columns:repeat(2,1fr)}}`;
 const tdCard = { background: "#fff", border: "1px solid #E6EAF0", borderRadius: 18, padding: "20px 22px" };
 function TdSec({ children }) { return <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".09em", color: C.textLight, margin: "18px 0 6px" }}>{children}</div>; }
 function TdRow({ n, alert, done, title, sub, note, onOpen, onDone }) {
@@ -578,6 +578,8 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
       <TdKpi label="Purchase Orders" value={po} sub="quotes waiting" />
       <TdKpi label="RTO invoices to open" value={rto} sub="paid, invoice not opened" />
       <TdKpi label="Daily Payments" value={dpTotal} sub="need attention" />
+      <TdKpi label="Applications" value={work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend : 0} sub="JCL & Chailease: new / device amendment" />
+      <TdKpi label="Order page" value={work ? work.portal : 0} sub="Chailease portal submission" />
     </div>
     <div className="td-cols">
       <div style={tdCard}>
