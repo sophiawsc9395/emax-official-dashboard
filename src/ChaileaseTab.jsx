@@ -490,17 +490,21 @@ function TimelineSegment({steps,hist,curStep,isFinalSegment,stepDocs}){
 }
 
 const APP_COLS="minmax(260px,3fr) minmax(190px,2fr) 120px 100px 170px 100px";
+const APP_COLS_SEL="28px "+APP_COLS;
 const appSingle={whiteSpace:"normal",overflowWrap:"anywhere"};
-function ApplicationsTable({apps,branchMeta,onOpen}){
+function ApplicationsTable({apps,branchMeta,onOpen,selectable=false,sel,onToggle,onToggleAll}){
+  const cols=selectable?APP_COLS_SEL:APP_COLS;
+  const allOn=selectable&&apps.length>0&&apps.every(a=>sel?.has(a.id));
   const waitColor=d=>d===null?C.textLight:d>=7?"#DC2626":d>=3?"#B45309":C.textMid;
   const reached=a=>(a.step===4&&a.approvedDate)||(a.step===5&&a.rejectedDate)||a.submittedAt||null;
   return<div style={{overflowX:"auto",WebkitOverflowScrolling:"touch"}}><div style={{minWidth:1000}}>
-    <div style={{display:"grid",gridTemplateColumns:APP_COLS,gap:20,alignItems:"center",padding:"0 16px",height:34,background:C.navy,fontSize:10,fontWeight:700,color:"rgba(255,255,255,.75)",textTransform:"uppercase",letterSpacing:"0.05em"}}>
-      <div>Customer</div><div>Device</div><div>Finance Price</div><div>Submitted</div><div>Status</div><div style={{textAlign:"right"}}>Days Waiting</div>
+    <div style={{display:"grid",gridTemplateColumns:cols,gap:20,alignItems:"center",padding:"0 16px",height:34,background:C.navy,fontSize:10,fontWeight:700,color:"rgba(255,255,255,.75)",textTransform:"uppercase",letterSpacing:"0.05em"}}>
+      {selectable&&<div><input type="checkbox" checked={allOn} onChange={()=>onToggleAll(!allOn)} title="Select all shown"/></div>}<div>Customer</div><div>Device</div><div>Finance Price</div><div>Submitted</div><div>Status</div><div style={{textAlign:"right"}}>Days Waiting</div>
     </div>
     {apps.map((a,i)=>{
       const r=reached(a),days=r?daysSince(r):null;
-      return<div key={a.id} onClick={()=>onOpen(a.id)} style={{display:"grid",gridTemplateColumns:APP_COLS,gap:20,alignItems:"center",padding:"10px 16px",borderBottom:`1px solid ${C.border}`,background:i%2?C.surface:C.white,cursor:"pointer"}}>
+      return<div key={a.id} onClick={()=>onOpen(a.id)} style={{display:"grid",gridTemplateColumns:cols,gap:20,alignItems:"center",padding:"10px 16px",borderBottom:`1px solid ${C.border}`,background:i%2?C.surface:C.white,cursor:"pointer"}}>
+        {selectable&&<div onClick={e=>e.stopPropagation()}><input type="checkbox" checked={!!sel?.has(a.id)} onChange={()=>onToggle(a.id)}/></div>}
         <div style={{minWidth:0}}>
           <div style={{fontWeight:700,fontSize:12,color:C.text,...appSingle}}>{a.customerName}</div>
           <div style={{fontSize:10,color:C.textLight,...appSingle}}>IC {a.customerIC||"—"} · {a.customerHP||"—"} · {branchMeta[a.branch]?.name||a.branch} · {a.salesAgentName||a.salesAgentId||"—"}</div>
@@ -1334,6 +1338,11 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
   const [search,setSearch]=useState("");
   const [fileUrls,setFileUrls]=useState({});
   const [rejectedSel,setRejectedSel]=useState(()=>new Set());
+  const isSophiaMe=(email||"").toLowerCase()==="sophiawsc9395@gmail.com";
+  const [bulkSel,setBulkSel]=useState(()=>new Set());
+  const [bulkReject,setBulkReject]=useState(false);
+  const [bulkRemark,setBulkRemark]=useState("");
+  const [bulkBusy,setBulkBusy]=useState(false);
   const [rejectedSectionOpen,setRejectedSectionOpen]=useState(false);
   const [rejectedDownloaded,setRejectedDownloaded]=useState(()=>new Set());
   const [downloadingRejectedZip,setDownloadingRejectedZip]=useState(false);
@@ -1453,6 +1462,34 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
   // touches step 4 (Approved) apps still sitting at the OLD fee, so
   // running it twice (or on a mixed batch) is harmless — anything
   // already at RM108 is simply skipped.
+  // Sophia only: act on every ticked application at once.
+  const runBulk=async(eligible,mk,doneMsg)=>{
+    if(!eligible.length||bulkBusy)return;
+    setBulkBusy(true);
+    const latest=(await loadData(CHAILEASE_KEY))||apps;
+    const ids=new Set(eligible.map(a=>a.id));
+    const next=latest.map(a=>ids.has(a.id)?mk(a):a);
+    setApps(next);
+    const result=await saveData(CHAILEASE_KEY,next);
+    setBulkBusy(false);
+    if(!result.ok){setApps(latest);alert("This didn't save — please check your connection and try again.");return;}
+    setBulkSel(new Set());setBulkReject(false);setBulkRemark("");
+    alert(doneMsg(eligible.length));
+  };
+  const bulkCustomerSubmitted=()=>{
+    const el=apps.filter(a=>bulkSel.has(a.id)&&a.step===7);
+    if(!el.length){alert("Tick applications that are at Pending Customer Submission.");return;}
+    if(!window.confirm(`Mark ${el.length} application(s) as Customer Submitted to Chailease?`))return;
+    runBulk(el,a=>({...a,step:2,submittedToChaileaseDate:nowDate(),history:[...(a.history||[]),{step:2,date:nowDate(),time:nowTime(),note:"Customer submitted to Chailease"}]}),n=>`Done — ${n} application(s) moved to Submitted to Chailease.`);
+  };
+  const bulkRejectGo=()=>{
+    const el=apps.filter(a=>bulkSel.has(a.id)&&(a.step===7||a.step===2));
+    if(!el.length){alert("Tick applications that are at Pending Customer Submission or Submitted to Chailease.");return;}
+    if(!bulkRemark.trim()){alert("Remark required.");return;}
+    if(!window.confirm(`Reject ${el.length} application(s) with this remark?\n\n${bulkRemark.trim()}`))return;
+    const remark=bulkRemark.trim();
+    runBulk(el,a=>({...a,step:5,rejectedDate:nowDate(),rejectedRemark:remark,history:[...(a.history||[]),{step:5,date:nowDate(),time:nowTime(),note:`Rejected by Chailease: ${remark}`}]}),n=>`Done — ${n} application(s) rejected.`);
+  };
   const bulkFixAgreementFee=async(feeApps)=>{
     if(!feeApps.length)return;
     if(!window.confirm(`Update ${feeApps.length} previously approved Chailease application(s) — and their linked orders — from RM100 to RM108 agreement fee?`))return;
@@ -1671,9 +1708,22 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
 
     <div style={{...card}}>
       <DetailSecHdr>Applications</DetailSecHdr>
+      {isSophiaMe&&bulkSel.size>0&&<div style={{padding:"10px 14px",background:"#F0F9FF",borderBottom:`1px solid ${C.border}`,display:"flex",flexDirection:"column",gap:8}}>
+        <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+          <span style={{fontSize:12,fontWeight:700,color:C.navy}}>{bulkSel.size} selected</span>
+          <PBtn onClick={bulkCustomerSubmitted} disabled={bulkBusy} style={{fontSize:11,padding:"6px 12px"}}>Customer Submitted to Chailease</PBtn>
+          <GBtn onClick={()=>setBulkReject(v=>!v)} style={{fontSize:11,padding:"6px 12px",color:"#DC2626",borderColor:"#FECACA"}}>Rejected by Chailease</GBtn>
+          <GBtn onClick={()=>{setBulkSel(new Set());setBulkReject(false);setBulkRemark("");}} style={{fontSize:11,padding:"6px 12px"}}>Clear</GBtn>
+        </div>
+        {bulkReject&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:10}}>
+          <L req>Rejection Remark (applies to all selected)</L>
+          <TX rows={2} value={bulkRemark} onChange={e=>setBulkRemark(e.target.value)} style={{marginBottom:8}}/>
+          <PBtn onClick={bulkRejectGo} disabled={bulkBusy} style={{fontSize:11,padding:"6px 12px",background:"#DC2626",boxShadow:"none"}}>{bulkBusy?"Saving…":"Confirm Reject"}</PBtn>
+        </div>}
+      </div>}
       {visible.length===0
         ?<div style={{padding:"30px 16px",textAlign:"center",color:C.textLight,fontSize:12}}>No applications found.</div>
-        :<ApplicationsTable apps={visible} branchMeta={branchMeta} onOpen={id=>{setView("detail");setSelectedId(id);}}/>}
+        :<ApplicationsTable apps={visible} branchMeta={branchMeta} onOpen={id=>{setView("detail");setSelectedId(id);}} selectable={isSophiaMe} sel={bulkSel} onToggle={id=>setBulkSel(p=>{const n=new Set(p);n.has(id)?n.delete(id):n.add(id);return n;})} onToggleAll={on=>setBulkSel(on?new Set(visible.map(a=>a.id)):new Set())}/>}
     </div>
 
     {canBulkDownloadDelete&&(()=>{

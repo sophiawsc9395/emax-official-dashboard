@@ -222,8 +222,11 @@ export async function buildInvoice({ order, products, invoiceNo }) {
     warnings.push(`Free gift was filled as "${rawGiftCode || rawGiftName}" — Free Gift not found, invoice generated WITHOUT a free gift.`);
   }
 
-  const price = num(bd.cashPriceOnListing) || num(order.financePrice);
-  if (!(price > 0)) errors.push("Cash Price on Listing is empty / zero.");
+  // Cash orders have no "Cash Price on Listing" — the Retail Price on the order is the unit price.
+  const price = type === "CASH"
+    ? (num(order.retailPrice) || num(bd.cashPriceOnListing) || num(order.financePrice))
+    : (num(bd.cashPriceOnListing) || num(order.financePrice));
+  if (!(price > 0)) errors.push(type === "CASH" ? "Retail Price is empty / zero on this cash order." : "Cash Price on Listing is empty / zero.");
 
   const customerName = upper(bd.customerFullName || order.customerName);
   const addrParts = [bd.customerAddress, [bd.customerPostCode, bd.customerCity].filter(Boolean).join(" ")].filter(Boolean).map(upper);
