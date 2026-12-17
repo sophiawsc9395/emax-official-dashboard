@@ -436,14 +436,15 @@ export default function RTOTab({branchMeta,email}){
   },[selectedId,paymentsCache]);
 
   useEffect(()=>{
-    if((view==="summary"||view==="todo")&&!summaryCustomers&&!summaryLoading){
+    // Wait until the customer list has loaded — opening straight onto To-Do (from Sophia's My To-Do) used to run this with an empty list and show 0 items.
+    if((view==="summary"||view==="todo")&&!loading&&!summaryCustomers&&!summaryLoading){
       setSummaryLoading(true);
       getPaymentsForCustomers(customers.map(c=>c.id)).then(byId=>{
         setSummaryCustomers(customers.map(c=>({...c,payments:byId[c.id]||{}})));
         setSummaryLoading(false);
       });
     }
-  },[view,customers,summaryCustomers,summaryLoading]);
+  },[view,customers,summaryCustomers,summaryLoading,loading]);
 
   const saveCustomer=async(c)=>{
     const result=await apiSaveCustomer(c);
