@@ -784,7 +784,7 @@ function FollowUpResponseBox({app,onSaved}){
 }
 
 /* ── Admin action panel ───────────────────────────────────────────────── */
-function AdminActions({app,onSaved,onCreateOrder}){
+function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
   const [showFollowUp,setShowFollowUp]=useState(false);
   const [followUpRemark,setFollowUpRemark]=useState("");
   const [showAmendment,setShowAmendment]=useState(false);
@@ -836,7 +836,7 @@ function AdminActions({app,onSaved,onCreateOrder}){
   const requestFollowUp=async()=>{
     if(!followUpRemark.trim()){alert("Remark required.");return;}
     setSaving(true);
-    await onSaved({...app,step:3,followUpRemark,followUpRequestedDate:nowDate(),followUpRespondedDate:null,
+    await onSaved({...app,step:3,followUpRemark,followUpRequestedDate:nowDate(),followUpRespondedDate:null,...(app.step===5?{rejectedDate:null,rejectedRemark:null}:{}),
       history:[...(app.history||[]),{step:3,date:nowDate(),time:nowTime(),note:`Follow-up requested: ${followUpRemark}`}]});
     setSaving(false);setShowFollowUp(false);setFollowUpRemark("");
   };
@@ -954,6 +954,17 @@ function AdminActions({app,onSaved,onCreateOrder}){
   </ActionBox>;
   if(app.step===5)return<ActionBox title="Rejected by Chailease">
     <div style={{fontSize:12,color:"#DC2626",fontWeight:600}}>Rejected {fDate(app.rejectedDate)} — {app.rejectedRemark}</div>
+    {isSophia&&<div style={{marginTop:10}}>
+      {!showFollowUp?<GBtn onClick={()=>setShowFollowUp(true)} style={{fontSize:12,color:"#B45309",borderColor:"#FDE68A"}}>Follow-Up Required</GBtn>
+      :<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:10}}>
+        <L req>Follow-Up Remark (what Chailease needs)</L>
+        <TX rows={2} value={followUpRemark} onChange={e=>setFollowUpRemark(e.target.value)} style={{marginBottom:8}}/>
+        <div style={{display:"flex",gap:8}}>
+          <GBtn onClick={()=>{setShowFollowUp(false);setFollowUpRemark("");}} style={{fontSize:11,padding:"6px 12px"}}>Cancel</GBtn>
+          <PBtn onClick={requestFollowUp} disabled={saving} style={{fontSize:11,padding:"6px 12px",background:"#B45309",boxShadow:"none"}}>{saving?"Saving…":"Submit"}</PBtn>
+        </div>
+      </div>}
+    </div>}
   </ActionBox>;
 
   if(app.step===3&&!app.followUpRespondedDate)return<ActionBox title="Follow-Up Required" desc={`What Chailease needs: ${app.followUpRemark}`}>
@@ -1046,7 +1057,7 @@ function ActionBox({icon,title,desc,children}){
     <div style={{padding:"14px 16px"}}>{children}</div>
   </div>;
 }
-function ApplicationDetail({app,branchMeta,isAdmin,canEditDelete,canDelete,onBack,onGoToApp,onSaved,onDelete,onEdit,onCreateOrder,fileUrls}){
+function ApplicationDetail({app,branchMeta,isAdmin,isSophia=false,canEditDelete,canDelete,onBack,onGoToApp,onSaved,onDelete,onEdit,onCreateOrder,fileUrls}){
   const copyField=(v)=>{if(!v)return;navigator.clipboard?.writeText(String(v)).catch(()=>{});};
   const [copiedField,setCopiedField]=useState(null);
   const [mergingIcPdf,setMergingIcPdf]=useState(false);
@@ -1220,7 +1231,7 @@ function ApplicationDetail({app,branchMeta,isAdmin,canEditDelete,canDelete,onBac
         <div style={{padding:"14px 16px"}}><Timeline app={app} fileUrls={fileUrls}/></div>
       </div>
       <div>
-        {isAdmin&&<AdminActions app={app} onSaved={onSaved} onCreateOrder={onCreateOrder}/>}
+        {isAdmin&&<AdminActions app={app} onSaved={onSaved} onCreateOrder={onCreateOrder} isSophia={isSophia}/>}
         {!isAdmin&&app.step===3&&!app.followUpRespondedDate&&<FollowUpResponseBox app={app} onSaved={onSaved}/>}
         {!isAdmin&&app.step===1&&app.amendmentRequestedDate&&!app.amendmentRespondedDate&&<ActionBox title="Amendment Requested" desc={`What needs fixing: ${app.amendmentRemark}`}>
           <div style={{fontSize:12,color:C.textMid,marginBottom:8}}>Please correct the application details, then save to resubmit.</div>
@@ -1575,7 +1586,7 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
   const canEditDelete=["sophiawsc9395@gmail.com","boontheng2004@gmail.com"].includes((email||"").toLowerCase());
   const canBulkDownloadDelete=["sophiawsc9395@gmail.com","boontheng2004@gmail.com","emaxjcl@gmail.com"].includes((email||"").toLowerCase());
 
-  if(view==="detail"&&selectedApp)return<ApplicationDetail app={selectedApp} branchMeta={branchMeta} isAdmin={isAdmin} canEditDelete={canEditDelete} canDelete={canEditDelete} fileUrls={fileUrls}
+  if(view==="detail"&&selectedApp)return<ApplicationDetail app={selectedApp} branchMeta={branchMeta} isAdmin={isAdmin} isSophia={(email||"").toLowerCase()==="sophiawsc9395@gmail.com"} canEditDelete={canEditDelete} canDelete={canEditDelete} fileUrls={fileUrls}
     onBack={()=>{setView("list");setSelectedId(null);}}
     onGoToApp={id=>{setView("detail");setSelectedId(id);}}
     onSaved={save}
