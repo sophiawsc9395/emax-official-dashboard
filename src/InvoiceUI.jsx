@@ -667,8 +667,8 @@ function OpenBillModal({ task, branchMeta, onClose, onDone }) {
           ["IC", bd.customerIC], ["Customer name", bd.customerFullName || o.customerName], ["Phone number", bd.customerHP],
           ["Email address", bd.customerEmail], ["Address", bd.customerAddress], ["Postcode", bd.customerPostCode], ["City", bd.customerCity],
           ["Date of billing", d.length === 3 ? `${d[2]}/${d[1]}/${d[0]}` : (bd.billingDate || "")],
-          ["Branch", branchMeta?.[o.branch]?.name || o.branch], ["Sales agent", o.salesAgentName || o.salesAgentId],
-          ["Item code", bd.itemCode], ["Description", products?.items?.[String(bd.itemCode || "").trim()] || ""],
+          ["Branch", branchMeta?.[o.branch]?.name || o.branch], ["Pick up branch", o.pickUpBranch ? (branchMeta?.[o.pickUpBranch]?.name || o.pickUpBranch) : ""], ["Sales agent", o.salesAgentName || o.salesAgentId],
+          ["Item code", bd.itemCode], ["IMEI number", bd.imeiSerial], ["Description", products?.items?.[String(bd.itemCode || "").trim()] || ""],
           ["Further description", inv.ok ? inv.copyBlock : ""], ["Price", price ? Number(price).toFixed(2) : ""],
         ];
         if (!dead) { setRows(r); setMerchant(o.orderType === "cash" ? "Cash" : (o.merchant || "")); }
