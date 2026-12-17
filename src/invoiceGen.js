@@ -480,3 +480,23 @@ export async function pdfFileFor(ops, invoiceNo) {
   const name = invoiceFileName(invoiceNo);
   return new File([blob], name, { type: "application/pdf" });
 }
+
+/* ───────── Chailease applications: auto-cancel "Pending Customer Submission" after 7 days ───────── */
+const CHAILEASE_APPS_KEY = "emax_v5_chailease_applications";
+export const AUTO_CANCEL_REMARK = "Customer didn't complete eKYC. Please reapply.";
+export async function autoCancelStalePending() {
+  const list = await loadData(CHAILEASE_APPS_KEY);
+  if (!Array.isArray(list)) return 0;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const enteredOn = a => {
+    const h = [...(a.history || [])].reverse().find(x => x.step === 7);
+    return h?.date || a.submittedAt?.slice(0, 10) || null;
+  };
+  const stale = list.filter(a => a.step === 7 && enteredOn(a) && Math.round((today - new Date(enteredOn(a) + "T00:00:00")) / 86400000) > 7);
+  if (!stale.length) return 0;
+  const ids = new Set(stale.map(a => a.id));
+  const d = new Date().toISOString().split("T")[0], t = new Date().toTimeString().slice(0, 5);
+  const next = list.map(a => ids.has(a.id) ? { ...a, step: 8, cancelledDate: d, cancelRemark: AUTO_CANCEL_REMARK, history: [...(a.history || []), { step: 8, date: d, time: t, note: `Auto-cancelled (over 7 days pending customer submission): ${AUTO_CANCEL_REMARK}` }] } : a);
+  const r = await saveData(CHAILEASE_APPS_KEY, next);
+  return r?.ok ? stale.length : 0;
+}

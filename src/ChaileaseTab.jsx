@@ -16,6 +16,7 @@
  */
 import {useState,useEffect,useMemo,useRef} from "react";
 import {loadData,saveData,supabase} from "./storage/index.js";
+import {autoCancelStalePending} from "./invoiceGen.js";
 import {uploadOrderFile,signFileUrl,reconcile,getOrder} from "./storage/ordersApi.js";
 import AlertPanel from "./AlertPanel.jsx";
 
@@ -29,11 +30,12 @@ const STEPS=[
   {step:4,label:"Approved by Chailease",color:"#15803D",bg:"#F0FDF4"},
   {step:5,label:"Rejected by Chailease",color:"#DC2626",bg:"#FEF2F2"},
   {step:6,label:"Device Amendment Pending",color:"#B45309",bg:"#FFFBEB"},
+  {step:8,label:"Cancelled",color:"#6B7280",bg:"#F3F4F6"},
 ];
 const stepDef=n=>STEPS.find(s=>s.step===n)||STEPS[0];
 // Flow order: New Application → Pending Customer Submission (7) → Submitted (2) → Follow-Up (3) → Approved (4) / Rejected (5).
 // Step 7 was added later, so ordering goes by rank, not by the raw step number.
-const RANK={1:1,7:2,2:3,3:4,4:5,5:6,6:7};
+const RANK={1:1,7:2,2:3,3:4,4:5,5:6,6:7,8:8};
 const rk=n=>RANK[n]||n;
 
 const Ic={
@@ -51,19 +53,19 @@ const Ic={
   check:<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>,
   download:<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>,
 };
-const STEP_ICONS={1:Ic.fileText,7:Ic.fileText,2:Ic.share2,3:Ic.alertCircle,4:Ic.checkCircle,5:Ic.x,6:Ic.edit};
-const SHORT_LABELS={1:"New App",7:"Pending Customer",2:"Submitted",3:"Follow-Up",4:"Approved",5:"Rejected"};
+const STEP_ICONS={8:Ic.x,1:Ic.fileText,7:Ic.fileText,2:Ic.share2,3:Ic.alertCircle,4:Ic.checkCircle,5:Ic.x,6:Ic.edit};
+const SHORT_LABELS={8:"Cancelled",1:"New App",7:"Pending Customer",2:"Submitted",3:"Follow-Up",4:"Approved",5:"Rejected"};
 
 function ProgressBar({step,history=[]}){
   // Step 6 (Device Amendment Pending) is an exceptional branch, not part
   // of the normal 1-5 sequence — only show it in the linear progress bar
   // for an application that's actually been through it, so every other
   // application's progress bar isn't cluttered with an irrelevant bubble.
-  const pctStep=step===6?rk(4):rk(step);
+  const pctStep=(step===6||step===8)?rk(4):rk(step);
   const pct=Math.round(((Math.min(pctStep,6)-1)/5)*100);
   const cur=stepDef(step);
   const visibleSteps=STEPS.filter(s=>{
-    if(s.step===6)return step===6||history.some(h=>h.step===6);
+    if(s.step===6||s.step===8)return step===s.step||history.some(h=>h.step===s.step);
     const skippedInPast=rk(step)>rk(s.step)&&!history.some(h=>h.step===s.step);
     return!skippedInPast;
   });
@@ -88,7 +90,7 @@ function ProgressBar({step,history=[]}){
       <div style={{height:"100%",width:`${pct}%`,background:`linear-gradient(90deg,${C.blue},${C.blueBright})`,borderRadius:2,transition:"width .5s cubic-bezier(.4,0,.2,1)"}}/>
     </div>
     <div style={{display:"flex",justifyContent:"space-between",marginTop:4,fontSize:10,color:C.textLight}}>
-      <span>{step===6?cur.label:`Step ${rk(step)} of 6${cur?` — ${cur.label}`:""}`}</span><span style={{fontWeight:700,color:C.blue}}>{pct}%</span>
+      <span>{(step===6||step===8)?cur.label:`Step ${rk(step)} of 6${cur?` — ${cur.label}`:""}`}</span><span style={{fontWeight:700,color:C.blue}}>{pct}%</span>
     </div>
   </div>;
 }
@@ -455,7 +457,7 @@ function TimelineSegment({steps,hist,curStep,isFinalSegment,stepDocs}){
   // Amendment Pending) only belongs in an application's timeline if it
   // actually happened to this application.
   const visibleSteps=steps.filter(s=>{
-    if(s.step===6)return curStep===6||hist.some(h=>h.step===6);
+    if(s.step===6||s.step===8)return curStep===s.step||hist.some(h=>h.step===s.step);
     const skippedInPast=rk(curStep)>rk(s.step)&&!hist.some(h=>h.step===s.step);
     return!skippedInPast;
   });
@@ -953,6 +955,10 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
     <PBtn onClick={resubmitAfterAmendment} disabled={saving} style={{width:"100%",justifyContent:"center"}}>{saving?"Saving…":"Resubmit to Chailease"}</PBtn>
   </ActionBox>;
 
+  if(app.step===8)return<ActionBox title="Cancelled">
+    <div style={{fontSize:12,color:"#6B7280",fontWeight:600}}>Cancelled {fDate(app.cancelledDate)} — {app.cancelRemark||"Customer didn't complete eKYC. Please reapply."}</div>
+  </ActionBox>;
+
   if(app.step===7)return<ActionBox title="Pending Customer Submission" desc="Waiting for the customer to submit the application to Chailease.">
     <PBtn onClick={customerSubmitted} disabled={saving} style={{width:"100%",justifyContent:"center"}}>{saving?"Saving…":"Customer Submitted to Chailease"}</PBtn>
   </ActionBox>;
@@ -1362,6 +1368,15 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
       await saveData(CHAILEASE_KEY,next);
     })();
   },[apps,isAdmin]);
+
+  // "Pending Customer Submission" for more than 7 days → auto-cancelled (customer didn't complete eKYC).
+  useEffect(()=>{
+    if(!isAdmin)return;
+    const run=async()=>{const n=await autoCancelStalePending().catch(()=>0);if(n){const d=await loadData(CHAILEASE_KEY);if(Array.isArray(d))setApps(d);}};
+    run();
+    const id=setInterval(run,3600000);
+    return()=>clearInterval(id);
+  },[isAdmin]);
 
   // Keeps the displayed list current without needing a manual refresh —
   // complements the re-fetch-before-save fix in save()/deleteApp() below,

@@ -13,7 +13,7 @@ import {
   buildInvoice, withInvoiceNo, renderInvoicePdf, pdfFileFor, invoiceFileName, qrModules,
   loadProducts, saveProducts, parseProductExcel,
   loadInvoiceSettings, saveInvoiceSettings, allocateInvoiceNumber, releaseInvoiceNumber,
-  loadSophiaTodos, mutateSophiaTodos, invoiceNoFor, yyMMOf, invoiceTypeOf,
+  loadSophiaTodos, mutateSophiaTodos, autoCancelStalePending, invoiceNoFor, yyMMOf, invoiceTypeOf,
 } from "./invoiceGen.js";
 
 const C = { navy: "#0A1628", navyLight: "#162B52", blue: "#1B3F72", surface: "#F7F9FC", border: "#E4EAF2", text: "#0A1628", textMid: "#4A5568", textLight: "#8A96A8", red: "#DC2626", green: "#15803D", amber: "#B45309" };
@@ -398,6 +398,7 @@ export const worksheetDue = p => !p?.uploadedAt || (Date.now() - new Date(p.uplo
 const JCL_APPS_KEY = "emax_v5_jcl_applications", CHAILEASE_APPS_KEY = "emax_v5_chailease_applications";
 /** What Sophia has to action in the JCL / Chailease application pages and in Order Tracking. */
 async function loadWork() {
+  await autoCancelStalePending().catch(() => 0);
   const [jcl, ch, portal] = await Promise.all([loadData(JCL_APPS_KEY), loadData(CHAILEASE_APPS_KEY), listPortalPendingOrders().catch(() => [])]);
   const cnt = list => {
     const a = Array.isArray(list) ? list : [];
