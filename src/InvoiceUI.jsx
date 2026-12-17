@@ -515,6 +515,12 @@ export function InvoiceActionsPage({ email, onOpenOrder }) {
 const TD_CSS = `.td-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}.td-cols{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}
 @media(max-width:1000px){.td-kpis{grid-template-columns:repeat(2,1fr)}}@media(max-width:860px){.td-cols{grid-template-columns:1fr}.td-hero h1{font-size:24px!important}}@media(max-width:520px){.td-kpis{grid-template-columns:repeat(2,1fr)}}`;
 const tdCard = { background: "#fff", border: "1px solid #E6EAF0", borderRadius: 18, padding: "20px 22px" };
+function TdPri({ level, n }) {
+  const m = { high: ["HIGH PRIORITY", "#B91C1C", "#FEF2F2", "#FECACA"], mid: ["MODERATE", "#B45309", "#FFFBEB", "#FDE68A"], low: ["NOT IMPORTANT", "#6B7689", "#F3F4F6", "#E5E7EB"] }[level];
+  return <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "22px 0 4px", padding: "7px 12px", borderRadius: 9, background: m[2], border: `1px solid ${m[3]}`, color: m[1], fontSize: 11.5, fontWeight: 800, letterSpacing: ".08em" }}>
+    <span style={{ width: 9, height: 9, borderRadius: "50%", background: m[1] }} />{m[0]}<span style={{ marginLeft: "auto", background: m[1], color: "#fff", borderRadius: 99, padding: "1px 9px", fontSize: 11 }}>{n}</span></div>;
+}
+function TdGroup({ title, children }) { return <div><TdSec>{title.toUpperCase()}</TdSec>{children}</div>; }
 function TdSec({ children }) { return <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".09em", color: C.textLight, margin: "18px 0 6px" }}>{children}</div>; }
 function TdRow({ n, alert, done, title, sub, note, onOpen, onDone }) {
   return <div onClick={onOpen} style={{ display: "flex", alignItems: "center", gap: 14, padding: "11px 0", borderTop: "1px solid #EEF1F6", cursor: onOpen ? "pointer" : "default" }}>
@@ -576,6 +582,12 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
   const dp = extras.dailyPayments || [];
   const dpTotal = dp.reduce((a, x) => a + x.count, 0);
   const wsDue = prods !== undefined && worksheetDue(prods);
+  const dpIsHigh = x => /dojo|espace/i.test(x.label || "");
+  const dpHigh = dp.filter(dpIsHigh), dpLow = dp.filter(x => !dpIsHigh(x));
+  const dpHighN = dpHigh.reduce((a, x) => a + x.count, 0), dpLowN = dpLow.reduce((a, x) => a + x.count, 0);
+  const appsN = work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending : 0;
+  const portalN = work ? work.portal : 0;
+  const highN = toPost.length + reported.length + appsN + portalN + dpHighN;
   const waiting = repDays.length + reported.length + toPost.length + openBills.length + (wsDue ? 1 : 0) + workTotal(work) + po + rto + dpTotal;
   const doneN = doneToday.length + (reportDoneToday ? 1 : 0);
   const pct = doneN + waiting ? Math.round((doneN / (doneN + waiting)) * 100) : 100;
@@ -589,7 +601,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
     <div className="td-hero" style={{ background: C.navy, color: "#fff", borderRadius: 20, padding: "26px 30px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
       <div><div style={{ color: "#AEB8C9", fontWeight: 600, fontSize: 13 }}>{dateLong}</div>
         <h1 style={{ margin: "6px 0 8px", fontSize: 30, letterSpacing: "-.5px", fontWeight: 800 }}>{greet}, Sophia.</h1>
-        <div style={{ fontSize: 15, color: "#C9D2E1" }}><b style={{ color: "#fff" }}>{loading ? "…" : waiting} task{waiting === 1 ? "" : "s"}</b> waiting · <span style={{ color: "#6EE7A0", fontWeight: 700 }}>{doneN} done today</span></div></div>
+        <div style={{ fontSize: 15, color: "#C9D2E1" }}><b style={{ color: "#fff" }}>{loading ? "…" : waiting} task{waiting === 1 ? "" : "s"}</b> waiting{!loading && highN > 0 && <> · <span style={{ color: "#FCA5A5", fontWeight: 800 }}>{highN} high priority</span></>} · <span style={{ color: "#6EE7A0", fontWeight: 700 }}>{doneN} done today</span></div></div>
       <div style={{ width: 92, height: 92, borderRadius: "50%", background: `conic-gradient(#fff 0 ${pct}%, #24344F 0)`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
         <div style={{ width: 74, height: 74, borderRadius: "50%", background: C.navy, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 20 }}>{pct}%<span style={{ fontSize: 8.5, fontWeight: 700, color: "#AEB8C9", letterSpacing: ".06em" }}>DONE TODAY</span></div></div>
     </div>
@@ -608,24 +620,28 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
         <div style={{ fontSize: 18, fontWeight: 800, color: C.navy, display: "flex", alignItems: "center", gap: 10 }}>To do <span style={{ background: "#EEF1F6", borderRadius: 99, fontSize: 11, padding: "3px 10px", fontWeight: 800 }}>{loading ? "…" : waiting}</span></div>
         {loading && <div style={{ color: C.textLight, fontSize: 13, marginTop: 14 }}>Loading…</div>}
         {!loading && waiting === 0 && <div style={{ color: "#6B7689", fontSize: 13.5, background: "#FAFBFC", borderRadius: 12, padding: 14, marginTop: 14 }}>All clear. Nothing waiting. 🎉</div>}
-        {repDays.length > 0 && <><TdSec>TODAY</TdSec>
-          {repDays.map(d => <TdRow key={d} n={1} title="Complete the Daily Financial Report" sub={new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} onOpen={extras.onOpenDailyReport} onDone={() => markReportDone(d)} />)}</>}
-        {(reported.length + toPost.length + openBills.length + (wsDue ? 1 : 0)) > 0 && <><TdSec>INVOICES</TdSec>
-          {(() => { let i = 0; return <>
-            {reported.map(o => <TdRow key={o.id} n={++i} alert title="Branch reported a mistake" sub={`${o.branch} · ${o.billingData?.customerFullName || o.customerName} · ${o.invoiceNo || ""}`} note={o.invoiceGen?.reportRemark ? `“${o.invoiceGen.reportRemark}”` : null} onOpen={() => onOpenOrder(o.id)} />)}
-            {toPost.map(o => <TdRow key={o.id} n={++i} title="Check & post invoice" sub={`${o.branch} · ${o.billingData?.customerFullName || o.customerName} · ${o.phoneModel || ""}`} onOpen={() => onOpenOrder(o.id)} />)}
-            {wsDue && <TdRow n={++i} title="Upload AutoCount “Inventory Physical Worksheet” export" sub={prods?.uploadedAt ? `Used for invoice descriptions · last uploaded ${new Date(prods.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Used for invoice descriptions · not uploaded yet"} onOpen={() => setWsOpen(true)} />}
-            {openBills.map(t => <TdRow key={t.id} n={++i} title="Open bill in EMAX AutoCount" sub={`${t.customer} · ${t.branch} · ${t.invoiceNo}`} note={t.note} onOpen={() => onOpenOrder(t.orderId)} onDone={() => fin(t.id)} />)}</>; })()}</>}
-        {work && (work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending) > 0 && <><TdSec>APPLICATIONS</TdSec>
-          {work.jclNew > 0 && <TdRow n={work.jclNew} title="JCL — new application" sub="Review and submit to JCL" onOpen={() => extras.onGo?.("jclApplications")} />}
-          {work.jclAmend > 0 && <TdRow n={work.jclAmend} title="JCL — device amendment" sub="Resubmit to JCL after the branch changed the device" onOpen={() => extras.onGo?.("jclApplications")} />}
-          {work.chNew > 0 && <TdRow n={work.chNew} title="Chailease — new application" sub="Review and submit to Chailease" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
-          {work.chPending > 0 && <TdRow n={work.chPending} title="Chailease — pending customer submission" sub="Waiting for the customer to submit — tick it once submitted" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
-          {work.chAmend > 0 && <TdRow n={work.chAmend} title="Chailease — device amendment" sub="Resubmit to Chailease after the branch changed the device" onOpen={() => extras.onGo?.("chaileaseApplications")} />}</>}
-        {work && work.portal > 0 && <><TdSec>ORDER PAGE</TdSec><TdRow n={work.portal} title="Chailease portal submission" sub="Upload the customer's collection proof to the Chailease portal" onOpen={() => { try { sessionStorage.setItem("orderView", "list"); sessionStorage.setItem("orderFilter", "chaileasePortal"); } catch { /* */ } extras.onGo?.("orders"); }} /></>}
-        {po > 0 && <><TdSec>PURCHASE ORDER</TdSec><TdRow n={po} title="Submitted quotes waiting" sub="Purchase Order page" onOpen={() => extras.onGo?.("purchaseOrder")} /></>}
-        {rto > 0 && <><TdSec>RENT TO OWN</TdSec><TdRow n={rto} title="Open invoices in AutoCount" sub="Payment received, invoice not yet opened" onOpen={() => { try { sessionStorage.setItem("rtoView", "todo"); } catch { /* */ } extras.onGo?.("rto"); }} /></>}
-        {dpTotal > 0 && <><TdSec>DAILY PAYMENT</TdSec><TdRow n={dpTotal} title="Payments need attention" sub={dp.filter(x => x.count > 0).map(x => `${x.label}: ${x.count}`).join(" · ")} onOpen={() => extras.onGo?.("dailyPayment")} /></>}
+        {!loading && highN > 0 && <div style={{ marginTop: 12, background: "#FEF2F2", border: "1px solid #FECACA", color: "#991B1B", borderRadius: 12, padding: "10px 14px", fontSize: 13, fontWeight: 800 }}>⚠ {highN} high priority task{highN === 1 ? "" : "s"} need you now</div>}
+        {highN > 0 && <TdPri level="high" n={highN} />}
+        {toPost.length > 0 && <TdGroup title="Invoices to post">{toPost.map((o, i) => <TdRow key={o.id} n={i + 1} alert title="Check & post invoice" sub={`${o.branch} · ${o.billingData?.customerFullName || o.customerName} · ${o.phoneModel || ""}`} onOpen={() => onOpenOrder(o.id)} />)}</TdGroup>}
+        {reported.length > 0 && <TdGroup title="Branch reported mistake">{reported.map((o, i) => <TdRow key={o.id} n={i + 1} alert title="Branch reported a mistake" sub={`${o.branch} · ${o.billingData?.customerFullName || o.customerName} · ${o.invoiceNo || ""}`} note={o.invoiceGen?.reportRemark ? `“${o.invoiceGen.reportRemark}”` : null} onOpen={() => onOpenOrder(o.id)} />)}</TdGroup>}
+        {appsN > 0 && <TdGroup title="JCL & Chailease applications">
+          {work.jclNew > 0 && <TdRow n={work.jclNew} alert title="JCL — new application" sub="Review and submit to JCL" onOpen={() => extras.onGo?.("jclApplications")} />}
+          {work.jclAmend > 0 && <TdRow n={work.jclAmend} alert title="JCL — device amendment" sub="Resubmit to JCL after the branch changed the device" onOpen={() => extras.onGo?.("jclApplications")} />}
+          {work.chNew > 0 && <TdRow n={work.chNew} alert title="Chailease — new application" sub="Review and submit to Chailease" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
+          {work.chPending > 0 && <TdRow n={work.chPending} alert title="Chailease — pending customer submission" sub="Waiting for the customer to submit — mark it once submitted" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
+          {work.chAmend > 0 && <TdRow n={work.chAmend} alert title="Chailease — device amendment" sub="Resubmit to Chailease after the branch changed the device" onOpen={() => extras.onGo?.("chaileaseApplications")} />}</TdGroup>}
+        {portalN > 0 && <TdGroup title="Order page"><TdRow n={portalN} alert title="Chailease portal submission" sub="Upload the customer's collection proof to the Chailease portal" onOpen={() => { try { sessionStorage.setItem("orderView", "list"); sessionStorage.setItem("orderFilter", "chaileasePortal"); } catch { /* */ } extras.onGo?.("orders"); }} /></TdGroup>}
+        {dpHighN > 0 && <TdGroup title="Daily payments — Dojo & Espace"><TdRow n={dpHighN} alert title="Payments need attention" sub={dpHigh.filter(x => x.count > 0).map(x => `${x.label}: ${x.count}`).join(" · ")} onOpen={() => extras.onGo?.("dailyPayment")} /></TdGroup>}
+
+        {(openBills.length + (wsDue ? 1 : 0) + po) > 0 && <TdPri level="mid" n={openBills.length + (wsDue ? 1 : 0) + po} />}
+        {openBills.length > 0 && <TdGroup title="Open bill for AutoCount">{openBills.map((t, i) => <TdRow key={t.id} n={i + 1} title="Open bill in EMAX AutoCount" sub={`${t.customer} · ${t.branch} · ${t.invoiceNo}`} note={t.note} onOpen={() => onOpenOrder(t.orderId)} onDone={() => fin(t.id)} />)}</TdGroup>}
+        {wsDue && <TdGroup title="Invoice descriptions"><TdRow n={1} title="Upload AutoCount “Inventory Physical Worksheet” export" sub={prods?.uploadedAt ? `Used for invoice descriptions · last uploaded ${new Date(prods.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Used for invoice descriptions · not uploaded yet"} onOpen={() => setWsOpen(true)} /></TdGroup>}
+        {po > 0 && <TdGroup title="Purchase order"><TdRow n={po} title="Submitted quotes waiting" sub="Purchase Order page" onOpen={() => extras.onGo?.("purchaseOrder")} /></TdGroup>}
+
+        {(rto + dpLowN + repDays.length) > 0 && <TdPri level="low" n={rto + dpLowN + repDays.length} />}
+        {rto > 0 && <TdGroup title="Rent to own"><TdRow n={rto} title="Open invoices in AutoCount" sub="Payment received, invoice not yet opened" onOpen={() => { try { sessionStorage.setItem("rtoView", "todo"); } catch { /* */ } extras.onGo?.("rto"); }} /></TdGroup>}
+        {dpLowN > 0 && <TdGroup title="Daily payments — Emax & Mini Impian"><TdRow n={dpLowN} title="Payments need attention" sub={dpLow.filter(x => x.count > 0).map(x => `${x.label}: ${x.count}`).join(" · ")} onOpen={() => extras.onGo?.("dailyPayment")} /></TdGroup>}
+        {repDays.length > 0 && <TdGroup title="Today">{repDays.map(d => <TdRow key={d} n={1} title="Complete the Daily Financial Report" sub={new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} onOpen={extras.onOpenDailyReport} onDone={() => markReportDone(d)} />)}</TdGroup>}
       </div>
       <div style={{ ...tdCard, background: doneN ? "#fff" : "#FDFDFB" }}>
         <div style={{ fontSize: 18, fontWeight: 800, color: C.navy, display: "flex", alignItems: "center", gap: 10 }}>Done today <span style={{ background: "#E7F6EC", color: C.green, borderRadius: 99, fontSize: 11, padding: "3px 10px", fontWeight: 800 }}>{doneN}</span></div>
