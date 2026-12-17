@@ -1252,7 +1252,10 @@ function ApplicationDetail({app,branchMeta,isAdmin,isSophia=false,canEditDelete,
           <div style={{fontSize:12,color:C.textMid,marginBottom:8}}>Please correct the application details, then save to resubmit.</div>
           <PBtn onClick={onEdit} style={{width:"100%",justifyContent:"center"}}>Edit Application</PBtn>
         </ActionBox>}
-        {!isAdmin&&!(app.step===3&&!app.followUpRespondedDate)&&!(app.step===1&&app.amendmentRequestedDate&&!app.amendmentRespondedDate)&&<ActionBox title="Action">
+        {!isAdmin&&app.step===8&&<ActionBox title="Cancelled">
+          <div style={{fontSize:12,color:"#6B7280",fontWeight:600}}>Cancelled {fDate(app.cancelledDate)} — {app.cancelRemark||"Customer didn't complete eKYC. Please reapply."}</div>
+        </ActionBox>}
+        {!isAdmin&&app.step!==8&&!(app.step===3&&!app.followUpRespondedDate)&&!(app.step===1&&app.amendmentRequestedDate&&!app.amendmentRespondedDate)&&<ActionBox title="Action">
           <div style={{fontSize:12,color:C.textLight}}>No action needed from your side right now — admin handles the rest of this application.</div>
         </ActionBox>}
       </div>
@@ -1588,6 +1591,7 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
   },[scoped]);
 
   const needsBranchAction=useMemo(()=>userBranch?apps.filter(a=>a.branch===userBranch&&a.step===3&&!a.followUpRespondedDate):[],[apps,userBranch]);
+  const recentlyCancelled=useMemo(()=>userBranch?apps.filter(a=>a.branch===userBranch&&a.step===8&&a.cancelledDate&&daysSince(a.cancelledDate)<=14):[],[apps,userBranch]);
   const needsAmendment=useMemo(()=>userBranch?apps.filter(a=>a.branch===userBranch&&a.step===1&&a.amendmentRequestedDate&&!a.amendmentRespondedDate):[],[apps,userBranch]);
 
   // Alert — admin hasn't submitted to Chailease within 1 day of the branch's New
@@ -1627,6 +1631,8 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
     {overdueSubmissions.length>0&&<AlertPanel title="Not Yet Submitted to Chailease" color="#DC2626" orderHeader="Customer" items={overdueSubmissions.map(a=>({key:a.id,title:a.customerName,sub:branchMeta[a.branch]?.name||a.branch,days:daysSince(a.submittedAt),detail:`Submitted ${daysSince(a.submittedAt)} day${daysSince(a.submittedAt)>1?"s":""} ago — not yet submitted to Chailease`,onClick:()=>{setView("detail");setSelectedId(a.id);}}))}/>}
 
     {needsBranchAction.length>0&&<AlertPanel title="Follow-Up Needed From You" color="#B45309" orderHeader="Customer" items={needsBranchAction.map(a=>({key:a.id,title:a.customerName,sub:a.phoneModel,detail:<FollowUpResponseBox app={a} onSaved={save}/>}))}/>}
+
+    {recentlyCancelled.length>0&&<AlertPanel title="Cancelled — Please Reapply" color="#6B7280" orderHeader="Customer" items={recentlyCancelled.map(a=>({key:a.id,title:a.customerName,sub:`${a.phoneModel} · ${branchMeta[a.branch]?.name||a.branch}`,detail:a.cancelRemark||"Customer didn't complete eKYC. Please reapply.",onClick:()=>{setView("detail");setSelectedId(a.id);}}))}/>}
 
     {needsAmendment.length>0&&<AlertPanel title="Amendment Needed From You" color="#B91C1C" orderHeader="Customer" items={needsAmendment.map(a=>({key:a.id,title:a.customerName,sub:`${a.phoneModel} · ${branchMeta[a.branch]?.name||a.branch}`,detail:a.amendmentRemark,onClick:()=>{setView("detail");setSelectedId(a.id);}}))}/>}
 
