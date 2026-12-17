@@ -490,6 +490,12 @@ export async function autoCancelStalePending() {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const enteredOn = a => {
     const h = [...(a.history || [])].reverse().find(x => x.step === 7);
+    // Cases bulk-moved from "Submitted to Chailease": count from their original submission date.
+    if (h?.note === "Moved to Pending Customer Submission") {
+      const firstSub = (a.history || []).find(x => x.step === 2)?.date;
+      const orig = [a.submittedToChaileaseDate, firstSub].filter(Boolean).sort()[0];
+      if (orig) return orig < h.date ? orig : h.date;
+    }
     return h?.date || a.submittedAt?.slice(0, 10) || null;
   };
   const stale = list.filter(a => a.step === 7 && enteredOn(a) && Math.round((today - new Date(enteredOn(a) + "T00:00:00")) / 86400000) > 7);
