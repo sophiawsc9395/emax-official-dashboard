@@ -25,7 +25,7 @@ const calcStampingFee=(totalContract)=>{
 };
 const MNTHS_SHORT=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 
-function genSchedule(customer){
+export function genSchedule(customer){
   const{autoDebitMonth,autoDebitYear,tenure,monthlyInstallment}=customer;
   if(!autoDebitMonth||!autoDebitYear||!tenure||!monthlyInstallment)return[];
   const schedule=[];
@@ -397,7 +397,10 @@ export default function RTOTab({branchMeta,email}){
   const isSophia=(email||"").toLowerCase()===SOPHIA_EMAIL;
   const [customers,setCustomers]=useState([]);
   const [loading,setLoading]=useState(true);
-  const [view,setView]=useState("list"); // "list" | "summary" | "todo"
+  const [view,setView]=useState(()=>{ // "list" | "summary" | "todo" — My To-Do can open straight onto "todo"
+    try{const v=sessionStorage.getItem("rtoView");if(v){sessionStorage.removeItem("rtoView");return v;}}catch(e){}
+    return"list";
+  });
   const [editCustomer,setEditCustomer]=useState(null);
   const [selectedId,setSelectedId]=useState(null);
   const [filterBranch,setFilterBranch]=useState("ALL");

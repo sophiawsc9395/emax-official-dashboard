@@ -23,6 +23,7 @@ import WarrantyTab from "./WarrantyTab.jsx";
 import StockWriteOffTab from "./StockWriteOffTab.jsx";
 import AttendanceTab, { BranchAttendanceCards } from "./AttendanceTab.jsx";
 import BmSrTodoTab from "./BmSrTodoTab.jsx";
+import {InvoiceActionsPage,SophiaTodoPage,useInvoiceBadges,useRtoInvoiceCount,SideBadge,stageOrderOpen} from "./InvoiceUI.jsx";
 
 const T = {
   navy:"#0A1628", navyMid:"#0F2040", navyLight:"#162B52",
@@ -2803,7 +2804,7 @@ export default function App(){
   const [loading,setLoading]       = useState(true);
   const [tab,setTabRaw]             = useState(()=>{
     const h=window.location.hash.replace("#","");
-    return ["overview","todoPickup","todoRto","bmsrTodo","rankings","points","report","daily","repair","rto","orders","purchaseOrder","dailySales","jclApplications","chaileaseApplications","dailyPayment","stockProfit","stockTransfer","warranty","stockWriteOff","attendance"].includes(h)?h:"overview";
+    return ["overview","invoiceActions","sophiaTodo","todoPickup","todoRto","bmsrTodo","rankings","points","report","daily","repair","rto","orders","purchaseOrder","dailySales","jclApplications","chaileaseApplications","dailyPayment","stockProfit","stockTransfer","warranty","stockWriteOff","attendance"].includes(h)?h:"overview";
   });
   const setTab=(t)=>{setTabRaw(t);window.location.hash=t;};
   // Consolidated "To Do List" tab (Boon Theng/Sophia only) — combines the
@@ -3950,8 +3951,10 @@ export default function App(){
   // off these same ids) — only the sidebar's visual grouping and a couple
   // of labels changed, nothing about what each page actually does.
   const canSeeTodoList=["boontheng2004@gmail.com","sophiawsc9395@gmail.com"].includes((currentEmail||"").toLowerCase());
+  const isSophiaMe=(currentEmail||"").toLowerCase()==="sophiawsc9395@gmail.com";
   const SIDEBAR_STRUCTURE=[
     {id:"overview",label:"Overview"},
+    ...(isSophiaMe?[{id:"invoiceActions",label:"Invoice Actions"},{id:"sophiaTodo",label:"My To-Do"}]:[]),
     ...(canSeeTodoList?[{group:"todoList",label:"To Do List",children:[
       {id:"todoPickup",label:"Pickup Reminder"},
       {id:"todoRto",label:"RTO Payment Reminder"},
@@ -4028,6 +4031,9 @@ export default function App(){
     return()=>{supabase.removeChannel(channel);};
   },[]);
   const pendingDailyPaymentCount=Object.values(pendingDailyPaymentByCompany).reduce((a,b)=>a+b,0);
+  // Sophia-only: invoices to post / branch-reported mistakes, and her AutoCount To-Do.
+  const invBadges=useInvoiceBadges(isSophiaMe);
+  const rtoInvoiceCount=useRtoInvoiceCount(isSophiaMe);
 
   // Sidebar badge on Purchase Order — count of orders currently sitting
   // in the Submitted stage (quotes in, waiting on the approver to proceed)
@@ -4288,6 +4294,8 @@ export default function App(){
       {tab==="repair"&&<RepairTab month={month} year={year} endDay={selEndDay} refreshKey={repairRefresh}/>}
       {tab==="todoPickup"&&<PickupTodoList orders={todoOrders} branchMeta={branchMeta} onUpdateOrder={saveTodoOrder}/>}
       {tab==="todoRto"&&<RTOLatePaymentTodoList customers={todoRtoCustomers} branchMeta={branchMeta} email={currentEmail}/>}
+      {tab==="invoiceActions"&&isSophiaMe&&<InvoiceActionsPage email={currentEmail} onOpenOrder={id=>{stageOrderOpen(id);setTab("orders");}}/>}
+      {tab==="sophiaTodo"&&isSophiaMe&&<SophiaTodoPage email={currentEmail} onOpenOrder={id=>{stageOrderOpen(id);setTab("orders");}} extras={{purchaseCount:submittedPurchaseOrderCount,rtoCount:rtoInvoiceCount,dailyPayments:DAILY_PAYMENT_COMPANIES.map(c=>({label:c.label||c.name||c.key,count:pendingDailyPaymentByCompany[c.key]||0})),onGo:t=>setTab(t),onOpenDailyReport:()=>setShowDailyReport(true)}}/>}
       {tab==="bmsrTodo"&&<BmSrTodoTab srList={srList} branchMeta={branchMeta} email={currentEmail}/>}
       {tab==="rto"&&<RTOTab branchMeta={branchMeta} email={currentEmail}/>}
       {tab==="orders"&&<OrderTab onReturnToOverview={()=>setTab("overview")} branchMeta={branchMeta} isAdmin={true} srList={srList} email={currentEmail}/>}
@@ -4320,6 +4328,8 @@ export default function App(){
                 transition:"background .15s",
               }}>
                 <span>{item.label}</span>
+                {item.id==="invoiceActions"&&<SideBadge n={invBadges.actions}/>}
+                {item.id==="sophiaTodo"&&<SideBadge n={invBadges.todos+invBadges.daily+invBadges.actions+submittedPurchaseOrderCount+pendingDailyPaymentCount+rtoInvoiceCount}/>}
                 {item.id==="dailyPayment"&&pendingDailyPaymentCount>0&&<span style={{minWidth:16,height:16,padding:"0 4px",borderRadius:8,background:"#DC2626",color:"#fff",fontSize:9.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,lineHeight:1}}>{pendingDailyPaymentCount}</span>}
                 {item.id==="purchaseOrder"&&submittedPurchaseOrderCount>0&&<span style={{minWidth:16,height:16,padding:"0 4px",borderRadius:8,background:"#DC2626",color:"#fff",fontSize:9.5,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,lineHeight:1}}>{submittedPurchaseOrderCount}</span>}
               </button>

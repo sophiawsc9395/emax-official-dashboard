@@ -522,6 +522,18 @@ function downloadMonthlyBankInPDF(reports,branchMeta,month,scopeBranch){
       });
     }
   });
+  // Every calendar day of the month gets a row — a day with no verified
+  // bank-in just shows RM 0.00 — and the amounts are totalled at the bottom.
+  const [yy,mm]=month.split("-").map(Number);
+  const daysInMonth=new Date(yy,mm,0).getDate();
+  const allLines=[];
+  for(let d=1;d<=daysInMonth;d++){
+    const ds=`${month}-${String(d).padStart(2,"0")}`;
+    const dayLines=lines.filter(l=>l.salesDate===ds);
+    if(dayLines.length)dayLines.forEach(l=>allLines.push(l));
+    else allLines.push({branch:scopeBranch||"",salesDate:ds,groupStart:true,paymentDate:"",method:"",amount:0,remark:"",empty:true});
+  }
+  const grandTotal=allLines.reduce((t,l)=>t+(parseFloat(l.amount)||0),0);
   const monthLabel=new Date(month+"-01").toLocaleDateString("en-MY",{month:"long",year:"numeric"});
   const titleSuffix=scopeBranch?` — ${branchMeta[scopeBranch]?.name||scopeBranch}`:"";
   const w=window.open("","_blank");
@@ -532,11 +544,13 @@ function downloadMonthlyBankInPDF(reports,branchMeta,month,scopeBranch){
   th{background:#0A1628;color:rgba(255,255,255,.8);padding:9px 14px;font-weight:700;font-size:10px;text-transform:uppercase;letter-spacing:.06em;text-align:right;}
   th.L{text-align:left;}td{padding:8px 14px;border-bottom:1px solid #E4EAF2;text-align:right;}td.L{text-align:left;font-weight:700;}
   tr.group-start td{border-top:1.5px solid #CBD5E1;}
+  tr.total td{border-top:2px solid #0A1628;border-bottom:none;font-weight:800;font-size:13px;background:#F7F9FC;}
   @page{size:A4;margin:12mm;}</style></head><body>
   <h2>Daily Sales Bank-in Report${titleSuffix} — EMAX NETWORK SDN BHD</h2>
-  <div class="period">Month: ${monthLabel} · ${filtered.length} verified report${filtered.length!==1?"s":""} · ${lines.length} payment${lines.length!==1?"s":""}</div>
+  <div class="period">Month: ${monthLabel} · ${daysInMonth} days · ${filtered.length} verified report${filtered.length!==1?"s":""} · ${lines.length} payment${lines.length!==1?"s":""}</div>
   <table><thead><tr><th class="L">Branch</th><th class="L">Sales Date</th><th class="L">Payment Date</th><th class="L">Method</th><th>Amount</th><th class="L">Remark</th></tr></thead>
-  <tbody>${lines.map(l=>`<tr class="${l.groupStart?"group-start":""}"><td class="L">${branchMeta[l.branch]?.name||l.branch}</td><td class="L">${fDate(l.salesDate)}</td><td class="L">${fDate(l.paymentDate)}</td><td class="L">${l.method||"—"}</td><td>${fRM(l.amount)}</td><td class="L">${l.remark||"—"}</td></tr>`).join("")}</tbody></table>
+  <tbody>${allLines.map(l=>`<tr class="${l.groupStart?"group-start":""}"><td class="L">${branchMeta[l.branch]?.name||l.branch||"—"}</td><td class="L">${fDate(l.salesDate)}</td><td class="L">${l.empty?"—":fDate(l.paymentDate)}</td><td class="L">${l.method||"—"}</td><td>${l.empty?"0":fRM(l.amount)}</td><td class="L">${l.remark||"—"}</td></tr>`).join("")}</tbody>
+  <tfoot><tr class="total"><td class="L" colspan="4">TOTAL — ${monthLabel}</td><td>${fRM(grandTotal)}</td><td></td></tr></tfoot></table>
   </body></html>`);
   w.document.close();setTimeout(()=>w.print(),400);
 }

@@ -166,6 +166,19 @@ export async function listPendingBillingOrders() {
   return (data || []).map(rowToOrder);
 }
 
+// Sophia's "Invoice Actions": orders whose Billing Request is in but no invoice
+// has been posted yet (step 6), plus orders where a branch reported a mistake
+// on the posted invoice (small status flag kept in the order's data JSON).
+export async function listInvoiceActionOrders() {
+  const [a, b] = await Promise.all([
+    supabase.from(ORDERS_TABLE).select("*").eq("step", 6).eq("cancelled", false),
+    supabase.from(ORDERS_TABLE).select("*").eq("cancelled", false).filter("data->invoiceGen->>status", "eq", "reported"),
+  ]);
+  const rows = [...(a.data || []), ...(b.data || [])];
+  const seen = new Set();
+  return rows.filter(r => (seen.has(r.id) ? false : (seen.add(r.id), true))).map(rowToOrder);
+}
+
 // Purchase Order page only ever cares about orders that were originally
 // marked Stock Request — filtering at the database level here (rather than
 // fetching every order that ever existed and filtering client-side, which

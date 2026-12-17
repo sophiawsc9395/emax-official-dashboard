@@ -1,0 +1,574 @@
+/**
+ * Invoice UI — Sophia's split view (invoice left / real Order page right),
+ * branch "check before download", Invoice Settings (Product List Excel +
+ * monthly numbering), Invoice Actions page, Sophia's To-Do, and the badges.
+ */
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { supabase, loadData, saveData } from "./storage/index.js";
+import { uploadOrderFile, listInvoiceActionOrders } from "./storage/ordersApi.js";
+import { listCustomers, getPaymentsForCustomers } from "./storage/rtoApi.js";
+import { genSchedule } from "./RTOTab.jsx";
+import {
+  SOPHIA_EMAIL, INVOICE_CHANGED_EVENT, SOPHIA_TODO_KEY,
+  buildInvoice, withInvoiceNo, renderInvoicePdf, pdfFileFor, qrModules,
+  loadProducts, saveProducts, parseProductExcel,
+  loadInvoiceSettings, saveInvoiceSettings, allocateInvoiceNumber, releaseInvoiceNumber,
+  loadSophiaTodos, mutateSophiaTodos, invoiceNoFor, yyMMOf, invoiceTypeOf,
+} from "./invoiceGen.js";
+
+const C = { navy: "#0A1628", navyLight: "#162B52", blue: "#1B3F72", surface: "#F7F9FC", border: "#E4EAF2", text: "#0A1628", textMid: "#4A5568", textLight: "#8A96A8", red: "#DC2626", green: "#15803D", amber: "#B45309" };
+const nowDate = () => new Date().toISOString().split("T")[0];
+const nowTime = () => new Date().toTimeString().slice(0, 5);
+const newId = () => "I" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+export const isSophiaEmail = e => (e || "").toLowerCase() === SOPHIA_EMAIL;
+
+const btn = (bg, fg, extra = {}) => ({ background: bg, color: fg, border: "none", borderRadius: 8, padding: "9px 14px", fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "Inter,sans-serif", ...extra });
+const ghost = { ...btn("#fff", C.navy), border: `1px solid ${C.border}` };
+const chip = (bg, fg) => ({ display: "inline-block", background: bg, color: fg, borderRadius: 20, padding: "2px 10px", fontSize: 10.5, fontWeight: 700 });
+
+function useWide(px = 1100) {
+  const [w, setW] = useState(() => window.innerWidth >= px);
+  useEffect(() => { const f = () => setW(window.innerWidth >= px); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, [px]);
+  return w;
+}
+
+/* ───────────── eligibility / snapshot helpers ───────────── */
+/** Orders that show Sophia's invoice split view. */
+export function isInvoiceOrder(o) {
+  if (!o || o.cancelled) return false;
+  return !!o.invoiceGen || (o.step === 6 && !!o.billingData);
+}
+export function latestSnapshot(order) {
+  const h = (order?.history || []).filter(x => x.invoiceSnapshot);
+  return h.length ? h[h.length - 1].invoiceSnapshot : null;
+}
+/** Only the newest generated-invoice file is offered; older versions are superseded. */
+export function latestInvoiceHistoryIdx(order) {
+  const hs = order?.history || [];
+  for (let i = hs.length - 1; i >= 0; i--) if (hs[i].invoiceSnapshot) return i;
+  return -1;
+}
+/** Branch users can't open a generated invoice until they've checked it. */
+export function invoiceLockedForBranch(order, isAdmin, userBranch) {
+  return !!order?.invoiceGen && !isAdmin && !!userBranch && order.invoiceGen.status !== "agreed";
+}
+
+/* ───────────── SVG invoice (real selectable text) ───────────── */
+export function InvoiceSvg({ ops }) {
+  const els = useMemo(() => {
+    const out = [];
+    ops.forEach((o, i) => {
+      if (o.k === "l") out.push(<line key={i} x1={o.x1} y1={o.y1} x2={o.x2} y2={o.y2} stroke="#000" strokeWidth={o.w} />);
+      else if (o.k === "r") out.push(<rect key={i} x={o.x} y={o.y} width={o.w} height={o.h} fill="#000" />);
+      else if (o.k === "qr") {
+        const { n, rows } = qrModules(o.url);
+        const c = o.size / n;
+        out.push(<g key={i} fill="#000">{rows.flatMap((runs, r) => runs.map(([s, len], j) => <rect key={r + "_" + j} x={o.x + s * c} y={o.y + r * c} width={len * c + 0.1} height={c + 0.1} />))}</g>);
+      } else if (o.k === "t") {
+        out.push(<text key={i} x={o.x} y={o.y} fontSize={o.s} fontWeight={o.b ? 700 : 400} textAnchor={o.a === "r" ? "end" : o.a === "c" ? "middle" : "start"}
+          fontFamily={o.f === "A" ? "Arial,'Liberation Sans',Helvetica,sans-serif" : "Tahoma,Verdana,'DejaVu Sans',Arial,sans-serif"} style={{ whiteSpace: "pre", userSelect: "text" }}>{o.t}</text>);
+      }
+    });
+    return out;
+  }, [ops]);
+  return <svg viewBox="0 0 612 792" width="100%" style={{ display: "block", background: "#fff", userSelect: "text" }}>{els}</svg>;
+}
+
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch {
+    const ta = document.createElement("textarea"); ta.value = t; document.body.appendChild(ta); ta.select();
+    let ok = false; try { ok = document.execCommand("copy"); } catch { /* */ } ta.remove(); return ok;
+  }
+}
+function CopyBtn({ text, label = "Copy", style }) {
+  const [done, setDone] = useState(false);
+  return <button onClick={async e => { e.stopPropagation(); if (await copyText(text)) { setDone(true); setTimeout(() => setDone(false), 1200); } }}
+    style={{ border: `1px solid ${C.border}`, background: done ? "#DCFCE7" : "#fff", color: done ? C.green : C.navy, borderRadius: 6, padding: "2px 8px", fontSize: 10.5, fontWeight: 700, cursor: "pointer", marginLeft: 8, flexShrink: 0, ...style }}>{done ? "Copied" : label}</button>;
+}
+export { CopyBtn };
+
+async function downloadOps(ops, invoiceNo) {
+  const blob = await renderInvoicePdf(ops);
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = invoiceNo.replace(/\//g, "_") + ".pdf";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+/* ───────────── Edit invoice details (billing data) ───────────── */
+const EDIT_FIELDS = [
+  ["customerFullName", "Customer Full Name"], ["customerIC", "Customer IC No."], ["customerHP", "HP Number"],
+  ["customerAddress", "Address"], ["customerPostCode", "Post Code"], ["customerCity", "City"],
+  ["itemCode", "Item Code"], ["imeiSerial", "IMEI / Serial No."], ["freeGiftItemCode", "Free Gift Item Code"], ["freeGiftItemName", "Free Gift Item Name"],
+  ["freeGiftSerialNo", "Free Gift Serial No."], ["cashPriceOnListing", "Cash Price on Listing (RM)"], ["billingDate", "Billing Date"],
+];
+function EditDetailsModal({ order, onSave, onClose }) {
+  const [f, setF] = useState(() => Object.fromEntries(EDIT_FIELDS.map(([k]) => [k, order.billingData?.[k] ?? ""])));
+  const inp = { width: "100%", boxSizing: "border-box", padding: "8px 10px", border: `1.5px solid ${C.border}`, borderRadius: 8, fontSize: 13, fontFamily: "Inter,sans-serif" };
+  return <div style={{ position: "fixed", inset: 0, background: "rgba(10,22,40,.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 14 }} onClick={onClose}>
+    <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, width: 560, maxWidth: "100%", maxHeight: "90vh", overflow: "auto" }}>
+      <div style={{ background: C.navy, color: "#fff", padding: "14px 18px", fontWeight: 800, fontSize: 14 }}>Edit invoice details</div>
+      <div style={{ padding: 16, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+        {EDIT_FIELDS.map(([k, l]) => <div key={k} style={["customerAddress"].includes(k) ? { gridColumn: "1/-1" } : {}}>
+          <div style={{ fontSize: 10, fontWeight: 700, color: C.textLight, textTransform: "uppercase", marginBottom: 4 }}>{l}</div>
+          <input style={inp} type={k === "billingDate" ? "date" : "text"} value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} />
+        </div>)}
+        <div style={{ gridColumn: "1/-1", fontSize: 11, color: C.textLight }}>Agreement No. / Case ID, Stamping Fee, Deposit and Monthly Installment are changed with Edit Order, as before.</div>
+      </div>
+      <div style={{ padding: "0 16px 16px", display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <button style={ghost} onClick={onClose}>Cancel</button>
+        <button style={btn(C.navy, "#fff")} onClick={() => onSave(f)}>Save</button>
+      </div>
+    </div>
+  </div>;
+}
+
+/* ───────────── Sophia: split view ───────────── */
+export function InvoiceSplit({ order, onUpdate, children }) {
+  const wide = useWide();
+  const g = order.invoiceGen;
+  const snap = latestSnapshot(order);
+  const [products, setProducts] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [live, setLive] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [todos, setTodos] = useState([]);
+  const reload = useCallback(async () => {
+    const [p, s, t] = await Promise.all([loadProducts(), loadInvoiceSettings(), loadSophiaTodos()]);
+    setProducts(p); setSettings(s); setTodos(t);
+  }, []);
+  useEffect(() => { reload(); window.addEventListener(INVOICE_CHANGED_EVENT, reload); return () => window.removeEventListener(INVOICE_CHANGED_EVENT, reload); }, [reload]);
+
+  const yyMM = yyMMOf(order.billingData?.billingDate);
+  const peekNo = g ? order.invoiceNo : invoiceNoFor(yyMM, parseInt(settings?.numbering?.[yyMM], 10) || 1);
+  const depKey = JSON.stringify([order.billingData, order.agreementNumber, order.stampingFee, order.deposit, order.monthlyInstallment, order.financePrice, order.merchant, order.orderType, order.customerName, peekNo, products?.uploadedAt]);
+  useEffect(() => {
+    if (!products || !settings) return;
+    let dead = false;
+    buildInvoice({ order, products, invoiceNo: peekNo }).then(r => { if (!dead) setLive(r); }).catch(e => { if (!dead) setLive({ ok: false, errors: [String(e.message || e)], warnings: [] }); });
+    return () => { dead = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [depKey, !!products, !!settings]);
+
+  const posted = !!g;
+  const changed = posted && live?.ok && snap && JSON.stringify(live.ops) !== JSON.stringify(snap.ops);
+  const showOps = posted && snap && !changed ? snap.ops : (live?.ok ? live.ops : (snap?.ops || null));
+  const copyBlock = (changed || !snap) ? live?.copyBlock : snap.copyBlock;
+  const myTodo = todos.find(t => t.orderId === order.id);
+
+  const post = async () => {
+    if (!live?.ok || busy) return;
+    if (!confirm(posted ? "Post the corrected invoice? The branch will need to check it again." : `Post this invoice?\n\nThe invoice number is used when you post, and the branch will be asked to check it.`)) return;
+    setBusy(true);
+    let alloc = null;
+    try {
+      let invNo = order.invoiceNo;
+      if (!posted) { alloc = await allocateInvoiceNumber(yyMM); invNo = alloc.invoiceNo; }
+      const inv = withInvoiceNo(live, invNo);
+      const file = await pdfFileFor(inv.ops, invNo);
+      const ref = await uploadOrderFile(order.id, file, file.name);
+      const version = (g?.version || 0) + 1;
+      const d = nowDate(), t = nowTime();
+      const h = { step: 7, date: d, time: t, note: posted ? "Billed — invoice updated" : "Billed", invoiceNo: invNo, files: { invoice: ref }, invoiceSnapshot: { ops: inv.ops, copyBlock: inv.copyBlock, version } };
+      const updated = { ...order, invoiceNo: invNo, invoiceGen: { version, status: "pending", postedAt: new Date().toISOString(), postedBy: SOPHIA_EMAIL }, history: [...(order.history || []), h] };
+      if (!posted) { updated.step = 7; updated.stepDates = { ...(order.stepDates || {}), 7: { date: d, time: t } }; }
+      const ok = await onUpdate(updated);
+      if (ok === false) throw new Error("save failed");
+      if (!posted) {
+        await mutateSophiaTodos(list => [{ id: newId(), orderId: order.id, invoiceNo: invNo, customer: order.billingData?.customerFullName || order.customerName, branch: order.branch, createdAt: new Date().toISOString(), status: "todo" }, ...list]);
+      } else if (myTodo && myTodo.status === "done") {
+        await mutateSophiaTodos(list => list.map(x => x.orderId === order.id ? { ...x, status: "todo", doneAt: null, note: `Invoice corrected (v${version}) — update the bill in AutoCount` } : x));
+      }
+    } catch (e) {
+      console.error(e);
+      if (alloc) await releaseInvoiceNumber(yyMM, alloc.n).catch(() => {});
+      alert("Could not post the invoice. Nothing was changed — please try again.");
+    }
+    setBusy(false);
+  };
+
+  const saveDetails = async f => {
+    setEditing(false);
+    await onUpdate({ ...order, billingData: { ...order.billingData, ...f }, history: order.history });
+  };
+  const markDone = async () => { await mutateSophiaTodos(list => list.map(x => x.orderId === order.id ? { ...x, status: "done", doneAt: new Date().toISOString() } : x)); };
+
+  const statusChip = !posted ? <span style={chip("#FEF3C7", "#92400E")}>Draft – not posted</span>
+    : g.status === "agreed" ? <span style={chip("#DCFCE7", C.green)}>Branch checked & agreed</span>
+    : g.status === "reported" ? <span style={chip("#FEE2E2", C.red)}>Branch reported a mistake</span>
+    : <span style={chip("#FEF3C7", "#92400E")}>Waiting for branch to check</span>;
+
+  const left = <div style={{ ...(wide ? { flex: "0 0 46%", position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto" } : { flex: "1 1 100%" }), background: "#E9ECF2", borderRadius: 12, padding: 10, boxSizing: "border-box", minWidth: 0 }}>
+    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
+      <span style={{ fontWeight: 800, fontSize: 13, color: C.navy }}>Invoice {peekNo || ""}{g ? ` · v${g.version}` : ""}</span>{statusChip}
+    </div>
+    {g?.status === "reported" && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#7F1D1D" }}>
+      <b>{g.reportBy} · {g.reportAt ? new Date(g.reportAt).toLocaleString("en-GB") : ""}</b><br />{g.reportRemark}
+      <div style={{ marginTop: 4, color: C.textMid }}>Fix the details (Edit invoice details / Edit Order), then post the corrected invoice.</div>
+    </div>}
+    {live && !live.ok && !snap && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#7F1D1D" }}>
+      <b>Cannot generate yet:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
+    {live && !live.ok && snap && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#7F1D1D" }}>
+      <b>Current details cannot make a new invoice:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
+    {live?.ok && live.warnings.length > 0 && <div style={{ background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#78350F" }}>{live.warnings.map((w, i) => <div key={i}>• {w}</div>)}</div>}
+    {!posted && settings && !settings.numbering?.[yyMM] && <div style={{ fontSize: 11, color: C.amber, marginBottom: 6 }}>No number set for {yyMM} in Invoice Settings — starting at 00001.</div>}
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+      {(!posted || changed || g?.status === "reported") && <button disabled={!live?.ok || busy || (posted && !changed)} onClick={post} style={btn(live?.ok && (!posted || changed) ? C.navy : "#CBD2DE", "#fff")}>{busy ? "Posting…" : posted ? `Post corrected invoice (v${(g.version || 1) + 1})` : "Post invoice"}</button>}
+      <button style={ghost} onClick={() => setEditing(true)}>Edit invoice details</button>
+      {copyBlock && <CopyBtn text={copyBlock} label="Copy Further Description" style={{ marginLeft: 0, padding: "9px 12px", fontSize: 12, borderRadius: 8 }} />}
+      {showOps && <button style={ghost} onClick={() => downloadOps(showOps, peekNo)}>Download PDF</button>}
+    </div>
+    {changed && <div style={{ fontSize: 11, color: C.amber, marginBottom: 6 }}>Details changed since this invoice was posted — post the corrected invoice to update it.</div>}
+    {myTodo && myTodo.status === "todo" && <div style={{ background: "#fff", border: `1px solid ${C.border}`, borderRadius: 8, padding: "8px 10px", marginBottom: 8, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", fontSize: 12 }}>
+      <span><b>To-Do:</b> open this bill in EMAX AutoCount{myTodo.note ? ` — ${myTodo.note}` : ""}</span><button style={btn(C.green, "#fff")} onClick={markDone}>Mark as done</button></div>}
+    {myTodo && myTodo.status === "done" && <div style={{ fontSize: 11, color: C.green, marginBottom: 6 }}>✓ Bill opened in AutoCount{myTodo.doneAt ? " · " + new Date(myTodo.doneAt).toLocaleDateString("en-GB") : ""}</div>}
+    <div style={{ boxShadow: "0 2px 10px rgba(0,0,0,.2)" }}>{showOps ? <InvoiceSvg ops={showOps} /> : <div style={{ background: "#fff", padding: 40, textAlign: "center", color: C.textLight, fontSize: 12 }}>{live ? "No invoice to show yet." : "Building invoice…"}</div>}</div>
+  </div>;
+  return <>
+    <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: wide ? "nowrap" : "wrap" }}>
+      {left}<div style={{ flex: 1, minWidth: 0, width: wide ? undefined : "100%" }}>{children}</div>
+    </div>
+    {editing && <EditDetailsModal order={order} onSave={saveDetails} onClose={() => setEditing(false)} />}
+  </>;
+}
+
+/* ───────────── Branch: check before download ───────────── */
+export function BranchInvoiceCheck({ order, email, onUpdate, onClose }) {
+  const g = order.invoiceGen;
+  const snap = latestSnapshot(order);
+  const [agree, setAgree] = useState(false);
+  const [reporting, setReporting] = useState(false);
+  const [remark, setRemark] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!g || !snap) return null;
+  const agreed = g.status === "agreed";
+  const sendAgree = async () => {
+    setBusy(true);
+    const h = { step: 7, date: nowDate(), time: nowTime(), note: `Invoice checked & agreed by ${email || order.branch}` };
+    await onUpdate({ ...order, invoiceGen: { ...g, status: "agreed", agreedBy: email || "", agreedAt: new Date().toISOString() }, history: [...(order.history || []), h] });
+    setBusy(false);
+  };
+  const sendReport = async () => {
+    if (!remark.trim()) return;
+    setBusy(true);
+    const h = { step: 7, date: nowDate(), time: nowTime(), note: "Invoice reported as incorrect", remark: remark.trim() };
+    await onUpdate({ ...order, invoiceGen: { ...g, status: "reported", reportBy: email || order.branch, reportAt: new Date().toISOString(), reportRemark: remark.trim() }, history: [...(order.history || []), h] });
+    setBusy(false);
+    onClose();
+  };
+  return <div style={{ position: "fixed", inset: 0, background: "rgba(10,22,40,.55)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }} onClick={onClose}>
+    <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, width: 760, maxWidth: "100%", maxHeight: "94vh", overflow: "auto" }}>
+      <div style={{ background: C.navy, color: "#fff", padding: "14px 18px", fontWeight: 800, fontSize: 14, display: "flex", justifyContent: "space-between" }}><span>Invoice {order.invoiceNo}</span><span style={{ cursor: "pointer" }} onClick={onClose}>✕</span></div>
+      <div style={{ padding: 16 }}>
+        <div style={{ marginBottom: 10 }}>{agreed ? <span style={chip("#DCFCE7", C.green)}>Checked & agreed</span> : g.status === "reported" ? <span style={chip("#FEE2E2", C.red)}>Mistake reported — waiting for correction</span> : <span style={chip("#FEF3C7", "#92400E")}>Please check before download</span>}</div>
+        <div style={{ border: `1px solid ${C.border}`, maxHeight: "48vh", overflow: "auto" }}><InvoiceSvg ops={snap.ops} /></div>
+        {g.status === "pending" && !reporting && <>
+          <label style={{ display: "flex", gap: 10, alignItems: "flex-start", background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, padding: 12, marginTop: 12, fontSize: 13, lineHeight: 1.5, cursor: "pointer" }}>
+            <input type="checkbox" checked={agree} onChange={e => setAgree(e.target.checked)} style={{ width: 17, height: 17, marginTop: 2 }} />
+            <span>I have checked this invoice. The customer name, address, device, serial no., amounts and agreement details are correct.</span></label>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 12, flexWrap: "wrap" }}>
+            <button style={{ ...ghost, borderColor: C.red, color: C.red }} onClick={() => setReporting(true)}>Not correct – report a mistake</button>
+            <button disabled={!agree || busy} style={btn(agree ? C.navy : "#CBD2DE", agree ? "#fff" : "#7B8496")} onClick={sendAgree}>{busy ? "Saving…" : "Agree & unlock download"}</button>
+          </div></>}
+        {g.status === "pending" && reporting && <div style={{ marginTop: 12 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>What is wrong? <span style={{ color: C.red }}>(required)</span></div>
+          <textarea value={remark} onChange={e => setRemark(e.target.value)} placeholder="Example: Serial number is wrong, should be …" style={{ width: "100%", boxSizing: "border-box", minHeight: 90, border: `1.5px solid ${C.border}`, borderRadius: 8, padding: 10, fontFamily: "Inter,sans-serif", fontSize: 13 }} />
+          <div style={{ fontSize: 11, color: C.textLight, margin: "6px 0" }}>Download stays locked until the corrected invoice is posted and you check it again.</div>
+          <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}><button style={ghost} onClick={() => setReporting(false)}>Back</button>
+            <button disabled={!remark.trim() || busy} style={btn(remark.trim() ? C.navy : "#CBD2DE", "#fff")} onClick={sendReport}>{busy ? "Sending…" : "Submit"}</button></div></div>}
+        {g.status === "reported" && <div style={{ marginTop: 12, fontSize: 12, color: C.textMid }}>Your report: <b>{g.reportRemark}</b><br />The corrected invoice will appear here for you to check.</div>}
+        {agreed && <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 12 }}><button style={btn(C.navy, "#fff")} onClick={() => downloadOps(snap.ops, order.invoiceNo)}>Download PDF</button></div>}
+      </div>
+    </div>
+  </div>;
+}
+
+/* ───────────── Invoice Settings (Sophia) ───────────── */
+export function InvoiceSettingsButton({ email }) {
+  const [open, setOpen] = useState(false);
+  if (!isSophiaEmail(email)) return null;
+  return <>
+    <button onClick={() => setOpen(true)} style={{ display: "inline-flex", alignItems: "center", height: 36, padding: "0 16px", background: "#fff", color: C.navy, border: `1px solid ${C.border}`, borderRadius: 10, fontWeight: 700, fontSize: 12, cursor: "pointer", fontFamily: "Inter,sans-serif" }}>Invoice Settings</button>
+    {open && <InvoiceSettingsModal email={email} onClose={() => setOpen(false)} />}
+  </>;
+}
+function InvoiceSettingsModal({ email, onClose }) {
+  const [products, setProducts] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [edits, setEdits] = useState({});
+  const [newMonth, setNewMonth] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef(null);
+  const load = useCallback(async () => { const [p, s] = await Promise.all([loadProducts(), loadInvoiceSettings()]); setProducts(p); setSettings(s); }, []);
+  useEffect(() => { load(); }, [load]);
+  const months = useMemo(() => {
+    const set = new Set(Object.keys(settings?.numbering || {}));
+    const d = new Date(), cur = String(d.getFullYear()).slice(2) + String(d.getMonth() + 1).padStart(2, "0");
+    const nx = new Date(d.getFullYear(), d.getMonth() + 1, 1), nxt = String(nx.getFullYear()).slice(2) + String(nx.getMonth() + 1).padStart(2, "0");
+    set.add(cur); set.add(nxt); Object.keys(edits).forEach(k => set.add(k));
+    return [...set].sort().reverse();
+  }, [settings, edits]);
+  const upload = async e => {
+    const f = e.target.files?.[0]; e.target.value = "";
+    if (!f) return;
+    setBusy(true); setMsg("Reading Excel…");
+    try {
+      const items = await parseProductExcel(await f.arrayBuffer());
+      const n = Object.keys(items).length;
+      if (n < 1) { setMsg("No item codes found in that file. Please use the AutoCount “Inventory Physical Worksheet” export."); setBusy(false); return; }
+      if (!confirm(`Found ${n.toLocaleString()} items. Replace the current Product List (${(products?.count || 0).toLocaleString()} items)?`)) { setMsg(""); setBusy(false); return; }
+      const v = await saveProducts(items, email);
+      setMsg(v ? `Product List updated — ${n.toLocaleString()} items.` : "Could not save the Product List. Please try again.");
+      await load();
+    } catch (err) { console.error(err); setMsg("Could not read that file."); }
+    setBusy(false);
+  };
+  const saveNumbers = async () => {
+    const cur = await loadInvoiceSettings();
+    const numbering = { ...(cur.numbering || {}) };
+    Object.entries(edits).forEach(([k, v]) => { const n = parseInt(v, 10); if (n >= 1) numbering[k] = n; });
+    const ok = await saveInvoiceSettings({ ...cur, numbering });
+    setMsg(ok ? "Numbering saved." : "Could not save numbering."); setEdits({}); await load();
+  };
+  const addMonth = () => {
+    const m = newMonth.match(/^(\d{4})-(\d{2})$/);
+    if (!m) return;
+    const k = m[1].slice(2) + m[2];
+    setEdits(p => ({ ...p, [k]: p[k] ?? settings?.numbering?.[k] ?? 1 })); setNewMonth("");
+  };
+  const inp = { padding: "7px 9px", border: `1.5px solid ${C.border}`, borderRadius: 8, fontSize: 13, width: 100, fontFamily: "Inter,sans-serif" };
+  return <div style={{ position: "fixed", inset: 0, background: "rgba(10,22,40,.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 14 }} onClick={onClose}>
+    <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, width: 620, maxWidth: "100%", maxHeight: "92vh", overflow: "auto" }}>
+      <div style={{ background: C.navy, color: "#fff", padding: "14px 18px", fontWeight: 800, fontSize: 14, display: "flex", justifyContent: "space-between" }}><span>Invoice Settings</span><span style={{ cursor: "pointer" }} onClick={onClose}>✕</span></div>
+      <div style={{ padding: 16 }}>
+        <div style={{ fontSize: 11, fontWeight: 800, color: C.textLight, letterSpacing: ".06em", marginBottom: 6 }}>PRODUCT LIST</div>
+        <div style={{ border: `2px dashed ${C.border}`, borderRadius: 10, padding: 16, textAlign: "center", color: C.textMid, fontSize: 12 }}>
+          Upload the AutoCount “Inventory Physical Worksheet” (.xlsx)<br /><br />
+          <input ref={fileRef} type="file" accept=".xlsx,.xls" onChange={upload} style={{ display: "none" }} />
+          <button disabled={busy} style={btn(C.navy, "#fff")} onClick={() => fileRef.current?.click()}>{busy ? "Please wait…" : "Choose Excel file"}</button>
+        </div>
+        <div style={{ fontSize: 12, color: C.textMid, marginTop: 8 }}>{products ? (products.count ? `${products.count.toLocaleString()} items loaded · last uploaded ${new Date(products.uploadedAt).toLocaleString("en-GB")}` : "No Product List uploaded yet.") : "Loading…"}<br />Uploading a newer file replaces the list.</div>
+        <div style={{ fontSize: 11, fontWeight: 800, color: C.textLight, letterSpacing: ".06em", margin: "18px 0 6px" }}>INVOICE NUMBERING — NEXT NUMBER FOR EACH MONTH</div>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}><tbody>
+          {months.map(k => { const v = edits[k] ?? settings?.numbering?.[k] ?? 1; return <tr key={k} style={{ borderBottom: `1px solid ${C.border}` }}>
+            <td style={{ padding: "7px 4px", width: 90, color: C.textMid }}>20{k.slice(0, 2)}-{k.slice(2)}</td>
+            <td style={{ padding: "7px 4px" }}><input style={inp} type="number" min="1" value={v} onChange={e => setEdits(p => ({ ...p, [k]: e.target.value }))} /></td>
+            <td style={{ padding: "7px 4px", color: C.navy, fontWeight: 600 }}>→ {invoiceNoFor(k, parseInt(v, 10) || 1)}</td></tr>; })}
+        </tbody></table>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
+          <input type="month" value={newMonth} onChange={e => setNewMonth(e.target.value)} style={{ ...inp, width: 160 }} />
+          <button style={ghost} onClick={addMonth}>Add month</button>
+          <span style={{ flex: 1 }} />
+          <button disabled={!Object.keys(edits).length} style={btn(Object.keys(edits).length ? C.navy : "#CBD2DE", "#fff")} onClick={saveNumbers}>Save numbering</button>
+        </div>
+        <div style={{ fontSize: 11, color: C.textLight, marginTop: 8 }}>Each posted invoice uses the next number and adds 1. A month with no number set starts at 00001. Only you can see or change this.</div>
+        {msg && <div style={{ marginTop: 10, fontSize: 12, fontWeight: 600, color: C.navy }}>{msg}</div>}
+      </div>
+    </div>
+  </div>;
+}
+
+/* ───────────── Daily Financial Report reminder (one task per day) ───────────── */
+export const DAILY_REPORT_KEY = "emax_v5_sophia_dailyreport_done";
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** The task refreshes every day: only today's report is listed (nothing carries over). */
+export function pendingReportDays(done) {
+  const k = ymd(new Date());
+  return (done || []).includes(k) ? [] : [k];
+}
+async function loadReportDone() { const v = await loadData(DAILY_REPORT_KEY); return Array.isArray(v) ? v : []; }
+async function markReportDone(day) {
+  const cur = await loadReportDone();
+  if (!cur.includes(day)) await saveData(DAILY_REPORT_KEY, [...cur, day].sort().slice(-60));
+  window.dispatchEvent(new Event(INVOICE_CHANGED_EVENT));
+}
+
+/* ───────────── Badges ───────────── */
+export function useInvoiceBadges(enabled) {
+  const [counts, setCounts] = useState({ actions: 0, todos: 0, daily: 0 });
+  const refresh = useCallback(async () => {
+    if (!enabled) return;
+    try {
+      const [orders, todos, done] = await Promise.all([listInvoiceActionOrders(), loadSophiaTodos(), loadReportDone()]);
+      setCounts({ daily: pendingReportDays(done).length, actions: orders.filter(o => o.step === 6 ? !!o.billingData && !o.invoiceGen : o.invoiceGen?.status === "reported").length, todos: todos.filter(t => t.status === "todo").length });
+    } catch { /* keep last */ }
+  }, [enabled]);
+  useEffect(() => {
+    if (!enabled) return;
+    refresh();
+    const ch = supabase.channel("invoice-actions-notify")
+      .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "app_storage", filter: `key=in.(${SOPHIA_TODO_KEY},${DAILY_REPORT_KEY})` }, refresh)
+      .subscribe();
+    const id = setInterval(refresh, 90000);
+    window.addEventListener(INVOICE_CHANGED_EVENT, refresh);
+    return () => { supabase.removeChannel(ch); clearInterval(id); window.removeEventListener(INVOICE_CHANGED_EVENT, refresh); };
+  }, [enabled, refresh]);
+  return counts;
+}
+/** RTO payments received whose invoice hasn't been opened yet (the RTO page's "View To-Do List"). */
+export function useRtoInvoiceCount(enabled) {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    let dead = false;
+    const run = async () => {
+      try {
+        const headers = await listCustomers();
+        const byId = await getPaymentsForCustomers(headers.map(c => c.id));
+        let c = 0;
+        headers.forEach(h => { const cu = { ...h, payments: byId[h.id] || {} }; genSchedule(cu).forEach(s => { const p = cu.payments[s.key]; if (p?.paid && !p?.invOpened) c++; }); });
+        if (!dead) setN(c);
+      } catch { /* keep last */ }
+    };
+    run();
+    const id = setInterval(run, 300000);
+    window.addEventListener("focus", run);
+    return () => { dead = true; clearInterval(id); window.removeEventListener("focus", run); };
+  }, [enabled]);
+  return n;
+}
+export function SideBadge({ n }) {
+  if (!n) return null;
+  return <span style={{ minWidth: 16, height: 16, padding: "0 4px", borderRadius: 8, background: "#DC2626", color: "#fff", fontSize: 9.5, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>{n}</span>;
+}
+
+/* ───────────── Pages ───────────── */
+const pageWrap = { maxWidth: 900, margin: "0 auto", padding: "4px 0" };
+const rowCard = { background: "#fff", border: `1px solid ${C.border}`, borderRadius: 12, padding: "12px 14px", marginBottom: 10, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" };
+
+export function InvoiceActionsPage({ email, onOpenOrder }) {
+  const [orders, setOrders] = useState(null);
+  const refresh = useCallback(async () => { setOrders(await listInvoiceActionOrders()); }, []);
+  useEffect(() => { refresh(); window.addEventListener(INVOICE_CHANGED_EVENT, refresh); return () => window.removeEventListener(INVOICE_CHANGED_EVENT, refresh); }, [refresh]);
+  if (!isSophiaEmail(email)) return null;
+  const newOnes = (orders || []).filter(o => o.step === 6 && o.billingData && !o.invoiceGen);
+  const reported = (orders || []).filter(o => o.invoiceGen?.status === "reported");
+  const Row = ({ o, tag, tagStyle, btnText }) => <div style={rowCard}>
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: 13, fontWeight: 700, color: C.navy }}>{o.branch} · {o.billingData?.customerFullName || o.customerName}</div>
+      <div style={{ fontSize: 12, color: C.textMid, margin: "2px 0 5px" }}>{o.phoneModel}{o.invoiceNo ? ` · ${o.invoiceNo}` : ""}</div>
+      <span style={tagStyle}>{tag}</span>{o.invoiceGen?.reportRemark && <span style={{ fontSize: 12, color: C.textMid, marginLeft: 8 }}>“{o.invoiceGen.reportRemark}”</span>}
+    </div>
+    <button style={btn(C.navy, "#fff")} onClick={() => onOpenOrder(o.id)}>{btnText}</button>
+  </div>;
+  return <div style={pageWrap}>
+    <div style={{ fontSize: 18, fontWeight: 800, color: C.navy, marginBottom: 4 }}>Invoice Actions</div>
+    <div style={{ fontSize: 12, color: C.textLight, marginBottom: 14 }}>Billing requests waiting for their invoice, and invoices a branch reported as incorrect.</div>
+    {orders === null && <div style={{ color: C.textLight, fontSize: 13 }}>Loading…</div>}
+    {orders && !newOnes.length && !reported.length && <div style={{ ...rowCard, color: C.textLight, justifyContent: "center" }}>Nothing waiting. 🎉</div>}
+    {reported.length > 0 && <><div style={{ fontSize: 11, fontWeight: 800, color: C.red, letterSpacing: ".06em", margin: "8px 0" }}>BRANCH REPORTED A MISTAKE ({reported.length})</div>
+      {reported.map(o => <Row key={o.id} o={o} tag="Branch reported a mistake" tagStyle={chip("#FEE2E2", C.red)} btnText="Open order" />)}</>}
+    {newOnes.length > 0 && <><div style={{ fontSize: 11, fontWeight: 800, color: C.amber, letterSpacing: ".06em", margin: "14px 0 8px" }}>NEW BILLING REQUEST — INVOICE TO POST ({newOnes.length})</div>
+      {newOnes.map(o => <Row key={o.id} o={o} tag="Check & post invoice" tagStyle={chip("#FEF3C7", "#92400E")} btnText="Open" />)}</>}
+  </div>;
+}
+
+const TD_CSS = `.td-kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin:14px 0}.td-cols{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;align-items:start}
+@media(max-width:1000px){.td-kpis{grid-template-columns:repeat(3,1fr)}}@media(max-width:860px){.td-cols{grid-template-columns:1fr}.td-hero h1{font-size:24px!important}}@media(max-width:520px){.td-kpis{grid-template-columns:repeat(2,1fr)}}`;
+const tdCard = { background: "#fff", border: "1px solid #E6EAF0", borderRadius: 18, padding: "20px 22px" };
+function TdSec({ children }) { return <div style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: ".09em", color: C.textLight, margin: "18px 0 6px" }}>{children}</div>; }
+function TdRow({ n, alert, done, title, sub, note, onOpen, onDone }) {
+  return <div onClick={onOpen} style={{ display: "flex", alignItems: "center", gap: 14, padding: "11px 0", borderTop: "1px solid #EEF1F6", cursor: onOpen ? "pointer" : "default" }}>
+    <div style={{ width: 40, height: 40, borderRadius: 12, background: alert ? "#FDECEC" : done ? "#E7F6EC" : "#F1F3F7", color: alert ? "#B91C1C" : done ? C.green : C.navy, display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 16, flexShrink: 0 }}>{n}</div>
+    <div style={{ flex: 1, minWidth: 0 }}>
+      <div style={{ fontSize: 14, fontWeight: done ? 600 : 700, color: done ? C.textMid : C.navy }}>{title}</div>
+      {sub && <div style={{ fontSize: 12, color: "#6B7689", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{sub}</div>}
+      {note && <div style={{ fontSize: 11, color: C.amber, fontWeight: 600, marginTop: 2 }}>{note}</div>}
+    </div>
+    {onDone && <button onClick={e => { e.stopPropagation(); onDone(); }} style={{ border: "1px solid #D8DEE8", background: "#fff", borderRadius: 8, padding: "6px 11px", fontSize: 11.5, fontWeight: 700, cursor: "pointer", color: C.navy, whiteSpace: "nowrap", fontFamily: "inherit" }}>Mark as done</button>}
+    {onOpen && <span style={{ fontSize: 12.5, fontWeight: 700, color: C.navy, whiteSpace: "nowrap" }}>Open ›</span>}
+  </div>;
+}
+function TdKpi({ label, value, sub, hot }) {
+  return <div style={{ background: "#fff", border: "1px solid #E6EAF0", borderRadius: 16, padding: "14px 16px" }}>
+    <div style={{ fontSize: 11, fontWeight: 700, color: C.textMid }}>{label}</div>
+    <div style={{ fontSize: 26, fontWeight: 800, margin: "6px 0 4px", color: hot && value > 0 ? "#B91C1C" : C.navy }}>{value}</div>
+    <div style={{ fontSize: 11, color: C.textLight }}>{sub}</div></div>;
+}
+
+/** Sophia's To-Do — one tidy page: daily report, invoices, AutoCount bills,
+ *  Purchase Order, RTO invoices, Daily Payment. */
+export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
+  const [todos, setTodos] = useState(null);
+  const [orders, setOrders] = useState(null);
+  const [reportDone, setReportDone] = useState([]);
+  const refresh = useCallback(async () => {
+    const [t, d, o] = await Promise.all([loadSophiaTodos(), loadReportDone(), listInvoiceActionOrders().catch(() => [])]);
+    setTodos(t); setReportDone(d); setOrders(o);
+  }, []);
+  useEffect(() => { refresh(); window.addEventListener(INVOICE_CHANGED_EVENT, refresh); return () => window.removeEventListener(INVOICE_CHANGED_EVENT, refresh); }, [refresh]);
+  if (!isSophiaEmail(email)) return null;
+  const today = ymd(new Date());
+  const isToday = iso => iso && ymd(new Date(iso)) === today;
+  const repDays = pendingReportDays(reportDone);
+  const reportDoneToday = reportDone.includes(today);
+  const reported = (orders || []).filter(o => o.invoiceGen?.status === "reported");
+  const toPost = (orders || []).filter(o => o.step === 6 && o.billingData && !o.invoiceGen);
+  const openBills = (todos || []).filter(t => t.status === "todo");
+  const doneToday = (todos || []).filter(t => t.status === "done" && isToday(t.doneAt));
+  const po = extras.purchaseCount || 0;
+  const rto = extras.rtoCount || 0;
+  const dp = extras.dailyPayments || [];
+  const dpTotal = dp.reduce((a, x) => a + x.count, 0);
+  const waiting = repDays.length + reported.length + toPost.length + openBills.length + po + rto + dpTotal;
+  const doneN = doneToday.length + (reportDoneToday ? 1 : 0);
+  const pct = doneN + waiting ? Math.round((doneN / (doneN + waiting)) * 100) : 100;
+  const h = new Date().getHours();
+  const greet = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const fin = id => mutateSophiaTodos(l => l.map(x => x.id === id ? { ...x, status: "done", doneAt: new Date().toISOString() } : x));
+  const dateLong = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const loading = todos === null || orders === null;
+  return <div style={{ maxWidth: 1240, margin: "0 auto" }}>
+    <style>{TD_CSS}</style>
+    <div className="td-hero" style={{ background: C.navy, color: "#fff", borderRadius: 20, padding: "26px 30px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
+      <div><div style={{ color: "#AEB8C9", fontWeight: 600, fontSize: 13 }}>{dateLong}</div>
+        <h1 style={{ margin: "6px 0 8px", fontSize: 30, letterSpacing: "-.5px", fontWeight: 800 }}>{greet}, Sophia.</h1>
+        <div style={{ fontSize: 15, color: "#C9D2E1" }}><b style={{ color: "#fff" }}>{loading ? "…" : waiting} task{waiting === 1 ? "" : "s"}</b> waiting · <span style={{ color: "#6EE7A0", fontWeight: 700 }}>{doneN} done today</span></div></div>
+      <div style={{ width: 92, height: 92, borderRadius: "50%", background: `conic-gradient(#fff 0 ${pct}%, #24344F 0)`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+        <div style={{ width: 74, height: 74, borderRadius: "50%", background: C.navy, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontWeight: 800, fontSize: 20 }}>{pct}%<span style={{ fontSize: 8.5, fontWeight: 700, color: "#AEB8C9", letterSpacing: ".06em" }}>DONE TODAY</span></div></div>
+    </div>
+    <div className="td-kpis">
+      <TdKpi label="Invoices to post" value={toPost.length} sub="new billing requests" />
+      <TdKpi label="Branch reported mistake" value={reported.length} sub="fix & post again" hot />
+      <TdKpi label="Bills for AutoCount" value={openBills.length} sub="posted, not billed yet" />
+      <TdKpi label="Purchase Orders" value={po} sub="quotes waiting" />
+      <TdKpi label="RTO invoices to open" value={rto} sub="paid, invoice not opened" />
+      <TdKpi label="Daily Payments" value={dpTotal} sub="need attention" />
+    </div>
+    <div className="td-cols">
+      <div style={tdCard}>
+        <div style={{ fontSize: 18, fontWeight: 800, color: C.navy, display: "flex", alignItems: "center", gap: 10 }}>To do <span style={{ background: "#EEF1F6", borderRadius: 99, fontSize: 11, padding: "3px 10px", fontWeight: 800 }}>{loading ? "…" : waiting}</span></div>
+        {loading && <div style={{ color: C.textLight, fontSize: 13, marginTop: 14 }}>Loading…</div>}
+        {!loading && waiting === 0 && <div style={{ color: "#6B7689", fontSize: 13.5, background: "#FAFBFC", borderRadius: 12, padding: 14, marginTop: 14 }}>All clear. Nothing waiting. 🎉</div>}
+        {repDays.length > 0 && <><TdSec>TODAY</TdSec>
+          {repDays.map(d => <TdRow key={d} n={1} title="Complete the Daily Financial Report" sub={new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} onOpen={extras.onOpenDailyReport} onDone={() => markReportDone(d)} />)}</>}
+        {(reported.length + toPost.length + openBills.length) > 0 && <><TdSec>INVOICES</TdSec>
+          {(() => { let i = 0; return <>
+            {reported.map(o => <TdRow key={o.id} n={++i} alert title="Branch reported a mistake" sub={`${o.branch} · ${o.billingData?.customerFullName || o.customerName} · ${o.invoiceNo || ""}`} note={o.invoiceGen?.reportRemark ? `“${o.invoiceGen.reportRemark}”` : null} onOpen={() => onOpenOrder(o.id)} />)}
+            {toPost.map(o => <TdRow key={o.id} n={++i} title="Check & post invoice" sub={`${o.branch} · ${o.billingData?.customerFullName || o.customerName} · ${o.phoneModel || ""}`} onOpen={() => onOpenOrder(o.id)} />)}
+            {openBills.map(t => <TdRow key={t.id} n={++i} title="Open bill in EMAX AutoCount" sub={`${t.customer} · ${t.branch} · ${t.invoiceNo}`} note={t.note} onOpen={() => onOpenOrder(t.orderId)} onDone={() => fin(t.id)} />)}</>; })()}</>}
+        {po > 0 && <><TdSec>PURCHASE ORDER</TdSec><TdRow n={po} title="Submitted quotes waiting" sub="Purchase Order page" onOpen={() => extras.onGo?.("purchaseOrder")} /></>}
+        {rto > 0 && <><TdSec>RENT TO OWN</TdSec><TdRow n={rto} title="Open invoices in AutoCount" sub="Payment received, invoice not yet opened" onOpen={() => { try { sessionStorage.setItem("rtoView", "todo"); } catch { /* */ } extras.onGo?.("rto"); }} /></>}
+        {dpTotal > 0 && <><TdSec>DAILY PAYMENT</TdSec><TdRow n={dpTotal} title="Payments need attention" sub={dp.filter(x => x.count > 0).map(x => `${x.label}: ${x.count}`).join(" · ")} onOpen={() => extras.onGo?.("dailyPayment")} /></>}
+      </div>
+      <div style={{ ...tdCard, background: doneN ? "#fff" : "#FDFDFB" }}>
+        <div style={{ fontSize: 18, fontWeight: 800, color: C.navy, display: "flex", alignItems: "center", gap: 10 }}>Done today <span style={{ background: "#E7F6EC", color: C.green, borderRadius: 99, fontSize: 11, padding: "3px 10px", fontWeight: 800 }}>{doneN}</span></div>
+        {doneN === 0 ? <div style={{ color: "#6B7689", fontSize: 13.5, lineHeight: 1.6, background: "#FAFBFC", borderRadius: 12, padding: 14, marginTop: 12 }}>Nothing finished yet today. Completed work shows up here automatically.</div>
+          : <div style={{ marginTop: 6 }}>
+            {reportDoneToday && <TdRow n="✓" done title="Daily Financial Report" sub="Completed today" />}
+            {doneToday.map(t => <TdRow key={t.id} n="✓" done title="Opened bill in EMAX AutoCount" sub={`${t.customer} · ${t.invoiceNo}`} onOpen={() => onOpenOrder(t.orderId)} />)}</div>}
+      </div>
+    </div>
+  </div>;
+}
+
+/** Opens an order's detail page in Order Tracking from another tab. */
+export function stageOrderOpen(orderId) {
+  sessionStorage.setItem("orderView", "detail");
+  sessionStorage.setItem("orderSelected", JSON.stringify({ id: orderId }));
+}

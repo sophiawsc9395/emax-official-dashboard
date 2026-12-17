@@ -3,6 +3,7 @@ import {listOrders,getCachedOrders,getOrderHistory,getHistoryForOrders,getOrder,
 import {supabase,loadData,saveData} from "./storage/index.js";
 import {resolveEditorRole} from "./auth/orderRoles.js";
 import * as XLSX from "xlsx";
+import {InvoiceSplit,BranchInvoiceCheck,InvoiceSettingsButton,isInvoiceOrder,latestInvoiceHistoryIdx,CopyBtn} from "./InvoiceUI.jsx";
 
 const BRANCH_ORDER=["KM","T1","TW2","TW1","LD","KB","T5","ITCC","TENOM","HQ"];
 // SDK (EC SDK) is a pickup-only location — it's not a real branch (no targets,
@@ -1009,6 +1010,7 @@ function TrackingNumberEditor({order,onUpdate,canEdit}){
 }
 
 function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,email}){
+  const [invoiceCheckOpen,setInvoiceCheckOpen]=useState(false);
   const cur=order.step;
   const isReady=order.stockStatus==="ready";
   const visSteps=getVisibleSteps(order);
@@ -1146,7 +1148,7 @@ function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,ema
     </div>}
     {hist.verificationRemark&&<div style={{marginBottom:2,color:C.textMid}}>Note: {hist.verificationRemark}</div>}
     {hist.returnRemark&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>Returned: {hist.returnRemark}</div>}
-    {hist.billingData&&<div style={{marginTop:6}}><BillingDetailsCard billingData={hist.billingData} isCash={order.orderType==="cash"} title="Billing Request Details" liveOrder={order}/></div>}
+    {hist.billingData&&<div style={{marginTop:6}}><BillingDetailsCard billingData={hist.billingData} isCash={order.orderType==="cash"} title="Billing Request Details" liveOrder={order} copyable={isSophiaViewerTL}/></div>}
     {s.step===8&&order.orderType!=="cash"&&!hist.shortPaymentProofUpload&&<div style={{marginTop:6,background:C.white,borderRadius:7,padding:"8px 10px",border:`1px solid ${C.border}`}}>
       <div style={{fontSize:9,fontWeight:700,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:6}}>Upfront Payment Breakdown</div>
       {(()=>{const up=calcUpfront(order);const monthly=(order.monthlyInstallment!=null&&order.monthlyInstallment!=="")?parseFloat(order.monthlyInstallment)||0:parseFloat(order.billingData?.monthlyInstallment)||0;return<>
@@ -1159,11 +1161,13 @@ function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,ema
     {hist.issueItems?.length>0&&<div style={{marginBottom:2,color:C.textMid,fontSize:10}}>Issues: {hist.issueItems.join(" · ")}</div>}
     {hist.checklistItems&&<div style={{fontSize:10,color:C.textMid}}>{hist.checklistItems.filter(x=>x.checked).length}/{hist.checklistItems.length} checklist items</div>}
     {hist.agreementConsignmentNo&&<div style={{marginTop:2,color:C.navy,fontWeight:600,fontSize:11}}>Consignment Note No.: {hist.agreementConsignmentNo}</div>}
-    {hist.files&&Object.entries(hist.files).filter(([k])=>isAdmin||k!=="claimToPurchaser").flatMap(([k,f])=>f?(Array.isArray(f)?f.map((ff,i)=>[k,ff]):[[k,f]]):[]).map(([k,f],i)=>f&&<a key={k+i} href={f.url||f.data} target={f.url?"_blank":undefined} rel={f.url?"noopener noreferrer":undefined} download={f.url?undefined:f.name} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:10,color:C.blue,textDecoration:"none",background:"#EEF1F7",padding:"2px 7px",borderRadius:4,fontWeight:600,marginRight:4,marginTop:2}}>{Ic.download} {FILE_LABELS[k]?`${FILE_LABELS[k]}: `:""}{f.name}</a>)}
+    {hist.files&&Object.entries(hist.files).filter(([k])=>isAdmin||k!=="claimToPurchaser").filter(([k])=>!(k==="invoice"&&hist.invoiceSnapshot&&(histIdx!==latestInvoiceHistoryIdx(order)||(!isAdmin&&order.invoiceGen&&order.invoiceGen.status!=="agreed")))).flatMap(([k,f])=>f?(Array.isArray(f)?f.map((ff,i)=>[k,ff]):[[k,f]]):[]).map(([k,f],i)=>f&&<a key={k+i} href={f.url||f.data} target={f.url?"_blank":undefined} rel={f.url?"noopener noreferrer":undefined} download={f.url?undefined:f.name} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:10,color:C.blue,textDecoration:"none",background:"#EEF1F7",padding:"2px 7px",borderRadius:4,fontWeight:600,marginRight:4,marginTop:2}}>{Ic.download} {FILE_LABELS[k]?`${FILE_LABELS[k]}: `:""}{f.name}</a>)}
+    {hist.invoiceSnapshot&&!isAdmin&&order.invoiceGen&&histIdx===latestInvoiceHistoryIdx(order)&&<div style={{marginTop:4}}><button onClick={()=>setInvoiceCheckOpen(true)} style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:11,fontWeight:700,padding:"6px 12px",borderRadius:8,cursor:"pointer",fontFamily:"inherit",border:"none",background:order.invoiceGen.status==="agreed"?"#15803D":order.invoiceGen.status==="reported"?"#DC2626":C.navy,color:"#fff"}}>{order.invoiceGen.status==="agreed"?"View / download invoice":order.invoiceGen.status==="reported"?"Mistake reported — view invoice":"Check invoice before download"}</button></div>}
     {s.step===1&&order.orderType==="cash"&&order.depositPaymentDate&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>Deposit Payment Date: {fDate(order.depositPaymentDate)}{order.depositPaymentMethod?` · ${order.depositPaymentMethod}`:""}{order.deposit?` · ${fRM(order.deposit)}`:""}</div>}
     {s.step===1&&order.orderType==="cash"&&order.depositSlip&&<a href={order.depositSlip.url||order.depositSlip.data} target={order.depositSlip.url?"_blank":undefined} rel={order.depositSlip.url?"noopener noreferrer":undefined} download={order.depositSlip.url?undefined:order.depositSlip.name} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:10,color:C.blue,textDecoration:"none",background:"#EEF1F7",padding:"2px 7px",borderRadius:4,fontWeight:600,marginRight:4,marginTop:2}}>{Ic.download} Deposit Payment Slip — {order.depositSlip.name}</a>}
   </div>;
   return<div>
+    {invoiceCheckOpen&&<BranchInvoiceCheck order={order} email={email} onUpdate={onUpdate} onClose={()=>setInvoiceCheckOpen(false)}/>}
     {visSteps.map((s,i)=>{
     const isAutoReady=isReady&&s.step===2;
     const isPortalNode=s.step===PORTAL_KEY;
@@ -1585,7 +1589,7 @@ async function downloadReport(orders,type,dateFilter,merchantFilter){
 }
 
 /* ── Action Panel ─────────────────────────────────────────────────────── */
-function BillingDetailsCard({billingData:bd,isCash,title="Billing Request Details (as submitted)",liveOrder}){
+function BillingDetailsCard({billingData:bd,isCash,title="Billing Request Details (as submitted)",liveOrder,copyable=false}){
   if(!bd)return null;
   // Agreement Fee, Stamping Fee, Deposit, Monthly Installment, and Agreement
   // Number all overlap with the main Order's own editable fields — if admin
@@ -1606,15 +1610,15 @@ function BillingDetailsCard({billingData:bd,isCash,title="Billing Request Detail
     <div className="order-info-grid">
       {rows.map(([l,v])=><div key={l} style={{padding:"6px 0",borderBottom:`1px solid ${C.border}`,minWidth:0}}>
         <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>{l}</div>
-        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{v||"—"}</div>
+        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{v||"—"}{copyable&&v&&<CopyBtn text={String(v)}/>}</div>
       </div>)}
       {bd.customerEmail&&<div className="oi-full" style={{padding:"6px 0",borderBottom:`1px solid ${C.border}`,minWidth:0}}>
         <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>Email</div>
-        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{bd.customerEmail}</div>
+        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{bd.customerEmail}{copyable&&<CopyBtn text={String(bd.customerEmail)}/>}</div>
       </div>}
       {bd.customerAddress&&<div className="oi-full" style={{padding:"6px 0",borderBottom:`1px solid ${C.border}`,minWidth:0}}>
         <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>Address{(bd.customerPostCode||bd.customerCity)?` (${[bd.customerPostCode,bd.customerCity].filter(Boolean).join(", ")})`:""}</div>
-        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{bd.customerAddress}</div>
+        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{bd.customerAddress}{copyable&&<CopyBtn text={[bd.customerAddress,bd.customerPostCode,bd.customerCity].filter(Boolean).join(", ")}/>}</div>
       </div>}
       {(bd.freeGiftItemCode||bd.freeGiftItemName)&&<div className="oi-full" style={{padding:"6px 0",minWidth:0}}>
         <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>Free Gift</div>
@@ -3833,6 +3837,8 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
   // as before.
   const canSearchPurchasePrice=["emaxstock@gmail.com","emaxpurchase@gmail.com",SOPHIA_EMAIL].includes((email||"").toLowerCase());
   const filtered=useMemo(()=>(viewingCancelled?cancelledOrders:viewingCompleted?completedOrders:activeOrders).filter(o=>((viewingCompleted||viewingCancelled)||(viewingMerchantRejected?(o.step===12&&o.merchantRejected&&!o.resubmittedDate&&!o.knockOffDate):(filterPhase==="all"||matchesStepFilter(o,filterPhase))))&&(filterBranch==="ALL"||o.branch===filterBranch)&&(filterAgent==="ALL"||(o.salesAgentName||o.salesAgentId||"—")===filterAgent)&&matchesMerchant(o,filterMerchant)&&(!search||[o.customerName,o.phoneModel,o.agreementNumber,o.invoiceNo,canSearchPurchasePrice&&o.actualPrice,canSearchPurchasePrice&&o.platformOrderId].some(v=>v?.toString().toLowerCase().includes(search.toLowerCase())))).sort((a,b)=>b.id-a.id),[viewingCompleted,viewingCancelled,viewingMerchantRejected,completedOrders,cancelledOrders,activeOrders,filterPhase,filterBranch,filterAgent,filterMerchant,search,canSearchPurchasePrice]);
+  // Searches EVERY order (any step, branch, agent, completed or cancelled) —
+  // deliberately ignores the step/branch/agent filters on the page.
   // Separate from the main order list above on purpose — the regular list
   // stays predictable for everyone (only matches customer/model/agreement/
   // invoice, same as always), while this handles the Sophia-only payment-
@@ -3841,7 +3847,7 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
   // not the main search above) so the two never interfere with each other.
   const paymentSearchResults=useMemo(()=>{
     if(!isSophia||!paymentSearch)return[];
-    return(viewingCancelled?cancelledOrders:viewingCompleted?completedOrders:activeOrders).filter(o=>{
+    return orders.filter(o=>{
       // Only orders with an actual, real payment on record — a cash
       // deposit, or a genuine Collection Verified event. Without this, an
       // order that's never even reached Collection Verified would still
@@ -3852,9 +3858,9 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
       // all for a payment that was never actually collected yet.
       const hasRealPayment=o.orderType==="cash"?!!o.depositPaymentDate:!!o.lastVerification?.upfrontPaymentDate;
       if(!hasRealPayment)return false;
-      return((viewingCompleted||viewingCancelled)||(viewingMerchantRejected?(o.step===12&&o.merchantRejected&&!o.resubmittedDate&&!o.knockOffDate):(filterPhase==="all"||matchesStepFilter(o,filterPhase))))&&(filterBranch==="ALL"||o.branch===filterBranch)&&(filterAgent==="ALL"||(o.salesAgentName||o.salesAgentId||"—")===filterAgent)&&[o.customerName,o.phoneModel,o.agreementNumber,o.invoiceNo,o.lastVerification?.paymentProofAmount,o.lastVerification?.secondPaymentAmount,o.lastVerification?.totalUpfrontPayment,o.lastVerification?.monthlyInstallment,o.orderType!=="cash"&&calcUpfront(o).total,o.lastVerification?.upfrontPaymentDate,o.lastVerification?.upfrontPaymentDate&&fDate(o.lastVerification.upfrontPaymentDate),o.lastVerification?.verificationRemark].some(v=>v?.toString().toLowerCase().includes(paymentSearch.toLowerCase()));
+      return[o.customerName,o.phoneModel,o.agreementNumber,o.invoiceNo,o.lastVerification?.paymentProofAmount,o.lastVerification?.secondPaymentAmount,o.lastVerification?.totalUpfrontPayment,o.lastVerification?.monthlyInstallment,o.orderType!=="cash"&&calcUpfront(o).total,o.lastVerification?.upfrontPaymentDate,o.lastVerification?.upfrontPaymentDate&&fDate(o.lastVerification.upfrontPaymentDate),o.lastVerification?.verificationRemark].some(v=>v?.toString().toLowerCase().includes(paymentSearch.toLowerCase()));
     });
-  },[viewingCompleted,viewingCancelled,viewingMerchantRejected,completedOrders,cancelledOrders,activeOrders,filterPhase,filterBranch,filterAgent,paymentSearch,isSophia]);
+  },[orders,paymentSearch,isSophia]);
   const stepCounts=useMemo(()=>{const acc=STEPS.filter(s=>s.step!==14).reduce((a,s)=>{a[s.step]=activeOrders.filter(o=>matchesStepFilter(o,s.step)).length;return a;},{});acc[PORTAL_KEY]=activeOrders.filter(isPortalPending).length;return acc;},[activeOrders]);
   const merchantRejectedCount=useMemo(()=>activeOrders.filter(o=>o.step===12&&o.merchantRejected&&!o.resubmittedDate&&!o.knockOffDate).length,[activeOrders]);
   // Step cards grouped by phase (Stock Order, Stock Transfer, Billing, etc.)
@@ -3924,14 +3930,15 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
   if(view==="detail"&&selected){
     const live=detailCache[selected.id];
     if(!live)return<>{billingDelayModal}<div style={{padding:60,textAlign:"center",color:C.textLight,fontSize:13}}>Loading order…</div></>;
-    return<>{billingDelayModal}<OrderDetail order={live} branchMeta={branchMeta} isAdmin={isAdmin} isReadOnly={isReadOnly} orderPermissions={orderPermissions} userBranch={userBranch} email={email} onUpdate={saveOrder} onEdit={()=>{setEditOrder(live);nav("form");}} onDelete={()=>deleteOrder(live.id)} onBack={()=>{
+    const detailEl=<OrderDetail order={live} branchMeta={branchMeta} isAdmin={isAdmin} isReadOnly={isReadOnly} orderPermissions={orderPermissions} userBranch={userBranch} email={email} onUpdate={saveOrder} onEdit={()=>{setEditOrder(live);nav("form");}} onDelete={()=>deleteOrder(live.id)} onBack={()=>{
     const sp=new URLSearchParams(window.location.search);
     if(onReturnToOverview&&sp.get("from")==="overview"&&String(sp.get("orderId"))===String(live.id)){
       const url=new URL(window.location.href);url.searchParams.delete("from");url.searchParams.delete("orderId");
       window.history.replaceState({},"",url);
       nav("list");onReturnToOverview();
     }else nav("list");
-  }} allOrders={activeOrders}/>{showArchive&&<BatchArchive orders={orders} onDelete={bulkDelete} onClose={()=>setShowArchive(false)}/>}</>;
+  }} allOrders={activeOrders}/>;
+    return<>{billingDelayModal}{(isSophia&&isInvoiceOrder(live))?<InvoiceSplit order={live} onUpdate={saveOrder}>{detailEl}</InvoiceSplit>:detailEl}{showArchive&&<BatchArchive orders={orders} onDelete={bulkDelete} onClose={()=>setShowArchive(false)}/>}</>;
   }
   if(view==="form")return<>{billingDelayModal}<OrderForm order={editOrder} orders={orders} branchMeta={branchMeta} isAdmin={isAdmin} userBranch={userBranch} srList={srList} orderPermissions={orderPermissions} email={email} onDirtyChange={d=>{formDirtyRef.current=d;}} onSave={async o=>{await saveOrder(o);formDirtyRef.current=false;setEditOrder(null);}} onCancel={()=>{nav(editOrder?"detail":"list",editOrder||selected);setEditOrder(null);}}/></>;
 
@@ -3978,11 +3985,16 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
               </>}
             </div>}
           </div>}
+          {isSophia&&<InvoiceSettingsButton email={email}/>}
           {(isSuperAdminOrder||!isAdmin)&&!isReadOnly&&<button onClick={()=>{setEditOrder(null);nav("form");}} style={{display:"inline-flex",alignItems:"center",gap:8,height:36,padding:"0 16px",borderRadius:9,fontSize:12.5,fontWeight:700,fontFamily:"inherit",cursor:"pointer",border:"none",background:`linear-gradient(135deg,${C.navy},${C.navyLight})`,color:"#fff",boxShadow:"0 2px 8px rgba(10,22,40,.3)",whiteSpace:"nowrap"}}>{Ic.plus} New Order</button>}
         </div>;
       })()}
     </div>
 
+    {!isAdmin&&!!userBranch&&(()=>{const pend=orders.filter(o=>!o.cancelled&&o.invoiceGen?.status==="pending"&&visibleToBranch(o,userBranch));if(!pend.length)return null;return<div style={{...card,borderLeft:"3px solid #B45309",padding:"12px 14px",marginBottom:10}}>
+      <div style={{fontSize:11,fontWeight:700,color:C.navy,textTransform:"uppercase",letterSpacing:"0.05em",marginBottom:6}}>Invoices waiting for your check <span style={{fontSize:10,fontWeight:700,color:"#B45309",background:"#B4530915",padding:"1px 8px",borderRadius:20,marginLeft:6}}>{pend.length}</span></div>
+      {pend.map(o=><div key={o.id} onClick={()=>nav("detail",o)} style={{borderTop:`1px solid ${C.border}`,padding:"8px 0",fontSize:12,color:C.text,cursor:"pointer"}}><b>{o.customerName}</b> · {o.phoneModel} · <span style={{color:C.textMid}}>{o.invoiceNo}</span></div>)}
+    </div>;})()}
     {/* Alerts */}
     <AlertBanner useBell={!userBranch} alerts={alerts} extraGroups={buildOosGroups()} isAdmin={isAdmin} isSophia={isSophia} orderPermissions={orderPermissions} email={email} orders={alertableOrders} onUpdateOrder={patchOrderNoNav} onBulkDelete={bulkDelete} onClickOrder={id=>{const o=alertableOrders.find(x=>x.id===id);if(o)nav("detail",o);}}/>
 
