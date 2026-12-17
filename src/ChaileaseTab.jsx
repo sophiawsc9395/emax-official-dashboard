@@ -512,7 +512,7 @@ function ApplicationsTable({apps,branchMeta,onOpen,selectable=false,sel,onToggle
         <div style={{fontWeight:600,fontSize:12,color:C.text,...appSingle}}>{a.phoneModel||"—"}</div>
         <div style={{fontSize:12,fontWeight:700,color:C.textMid,paddingRight:16}}>{fRM(a.financePrice)}</div>
         <div style={{fontSize:11,color:C.textMid}}>{fDate(a.submittedAt)}</div>
-        <div><StepBadge app={a} step={a.step}/></div>
+        <div><StepBadge app={a} step={a.step}/>{a.needsHqUpload&&a.step===2&&<div style={{marginTop:4}}><span style={{fontSize:9.5,fontWeight:800,padding:"2px 8px",borderRadius:20,background:"#FDE68A",color:"#92400E",border:"1px solid #F59E0B",whiteSpace:"nowrap"}}>HQ ASSIST UPLOAD</span></div>}</div>
         <div style={{textAlign:"right",fontSize:11,fontWeight:700,color:waitColor(days)}}>{days===null?"—":days+" days"}</div>
       </div>;
     })}
@@ -767,25 +767,37 @@ function ApplicationForm({branchMeta,userBranch,isAdmin,srList,editingApp,onSave
 
 /* ── Follow-up response (branch) ──────────────────────────────────────── */
 function FollowUpResponseBox({app,onSaved}){
-  const [file,setFile]=useState(null);
+  const [fileList,setFileList]=useState([]);
+  const [hqMode,setHqMode]=useState(false);
   const [note,setNote]=useState("");
   const [saving,setSaving]=useState(false);
-  const respond=async()=>{
+  // Both buttons upload any chosen documents and jump the case back to "Submitted to Chailease".
+  // "Need HQ assist upload" also flags the case so Sophia sees it in the table and uploads to the Chailease portal for them.
+  const respond=async(hq)=>{
     setSaving(true);
-    let f=null;
-    if(file)f=await readAppFile(file,`chailease_${app.id}_followup`);
     const files=[...(app.followUpResponseFiles||[])];
-    if(f)files.push(f);
+    for(const f of fileList){const r=await readAppFile(f,`chailease_${app.id}_followup`);if(r)files.push(r);}
     await onSaved({...app,followUpResponseFiles:files,followUpRespondedDate:nowDate(),step:2,
-      history:[...(app.history||[]),{step:2,date:nowDate(),time:nowTime(),note:`Branch responded to follow-up${note?": "+note:""}`}]});
-    setSaving(false);
+      ...(hq?{needsHqUpload:true,hqUploadRequestedDate:nowDate()}:{}),
+      history:[...(app.history||[]),{step:2,date:nowDate(),time:nowTime(),note:hq?`Need HQ assist to upload to Chailease portal${note?": "+note:""}`:`Customer responded to follow-up${note?": "+note:""}`}]});
+    setSaving(false);setFileList([]);
   };
   return<div style={{background:"#FFFBEB",border:"1px solid #FDE68A",borderRadius:8,padding:10,marginTop:8}}>
     <div style={{fontSize:12,fontWeight:700,color:"#B45309",marginBottom:6}}>Chailease Requested Follow-Up</div>
     <div style={{fontSize:12,color:C.textMid,marginBottom:8}}>{app.followUpRemark}</div>
-    <input type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>setFile(e.target.files[0]||null)} style={{fontSize:11,marginBottom:8}}/>
-    <I value={note} onChange={e=>setNote(e.target.value)} placeholder="Optional note back to admin…" style={{marginBottom:8}}/>
-    <PBtn onClick={respond} disabled={saving} style={{background:"#B45309"}}>{saving?"Submitting…":"Submit Response"}</PBtn>
+    {!hqMode?<div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+      <PBtn onClick={()=>respond(false)} disabled={saving} style={{background:"#B45309"}}>{saving?"Submitting…":"Customer Responded to Follow-Up"}</PBtn>
+      <GBtn onClick={()=>setHqMode(true)} disabled={saving} style={{color:"#B45309",borderColor:"#FDE68A"}}>Need HQ Assist Upload</GBtn>
+    </div>:<div>
+      <L req>Upload the documents for HQ</L>
+      <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png" onChange={e=>setFileList([...(e.target.files||[])])} style={{fontSize:11,marginBottom:8}}/>
+      {fileList.length>0&&<div style={{fontSize:10,color:"#15803D",fontWeight:600,marginBottom:6}}>{fileList.map(f=>f.name).join(", ")}</div>}
+      <I value={note} onChange={e=>setNote(e.target.value)} placeholder="Optional note…" style={{marginBottom:8}}/>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+        <GBtn onClick={()=>{setHqMode(false);setFileList([]);}} disabled={saving}>Back</GBtn>
+        <PBtn onClick={()=>{if(!fileList.length){alert("Please choose the documents for HQ to upload.");return;}respond(true);}} disabled={saving} style={{background:"#B45309"}}>{saving?"Submitting…":"Send to HQ"}</PBtn>
+      </div>
+    </div>}
   </div>;
 }
 
@@ -845,6 +857,11 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
     setSaving(true);
     await onSaved({...app,step:7,approvedDate:null,approvedRemark:null,
       history:[...(app.history||[]),{step:7,date:nowDate(),time:nowTime(),note:"Moved back to Pending Customer Submission"}]});
+    setSaving(false);
+  };
+  const markHqUploaded=async()=>{
+    setSaving(true);
+    await onSaved({...app,needsHqUpload:false,hqUploadedDate:nowDate(),history:[...(app.history||[]),{step:app.step,date:nowDate(),time:nowTime(),note:"HQ uploaded the documents to the Chailease portal"}]});
     setSaving(false);
   };
   const requestFollowUp=async()=>{
@@ -986,8 +1003,9 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
     </div>}
   </ActionBox>;
 
+  // Follow-Up Required: Sophia gets the same response panel as the branch; Boon Theng etc. only see the waiting message.
   if(app.step===3&&!app.followUpRespondedDate)return<ActionBox title="Follow-Up Required" desc={`What Chailease needs: ${app.followUpRemark}`}>
-    <div style={{fontSize:12,color:"#B45309"}}>Waiting on branch to respond to this follow-up request.</div>
+    {isSophia?<FollowUpResponseBox app={app} onSaved={onSaved}/>:<div style={{fontSize:12,color:"#B45309"}}>Waiting on branch to respond to this follow-up request.</div>}
   </ActionBox>;
 
   if(app.step===1&&app.amendmentRequestedDate&&!app.amendmentRespondedDate)return<ActionBox title="Amendment Requested" desc={`What needs fixing: ${app.amendmentRemark}`}>
@@ -1014,6 +1032,10 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
   // step 2, or step 3 with a branch response already in — either way it's
   // sitting with Chailease awaiting a decision.
   return<ActionBox title="Next: Chailease Decision" desc="Waiting for Chailease to approve, reject, or request more information on this application.">
+    {app.needsHqUpload&&<div style={{background:"#FEF3C7",border:"1px solid #F59E0B",borderRadius:8,padding:"9px 11px",marginBottom:8,fontSize:12,color:"#92400E"}}>
+      <b>HQ assist upload requested</b> ({fDate(app.hqUploadRequestedDate)}) — upload the follow-up documents to the Chailease portal for the branch.
+      {isSophia&&<div style={{marginTop:6}}><PBtn onClick={markHqUploaded} disabled={saving} style={{fontSize:11,padding:"6px 12px",background:"#92400E",boxShadow:"none"}}>{saving?"Saving…":"Mark as uploaded to Chailease portal"}</PBtn></div>}
+    </div>}
     <div style={{display:"flex",flexDirection:"column",gap:8}}>
       <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
         {!showFollowUp&&!showApprove&&!showReject?<>
