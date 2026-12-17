@@ -179,6 +179,8 @@
     // company with no tab-switching and a single visible section.
     const _params = new URLSearchParams(location.search);
     const RESTRICT = _params.get('restricted')==='1' ? {company: _params.get('company'), section: _params.get('section')} : null;
+    // emaxpurchase fills only 'supplier', emaxstock only 'stock' — each records its own separate update time.
+    const RSEC = (RESTRICT && (RESTRICT.section==='supplier'||RESTRICT.section==='stock')) ? RESTRICT.section : null;
     // ── window.storage API, bridged to the parent app's real shared
     // storage via postMessage (this file is a standalone page running in
     // an iframe, with no direct access to the parent's Supabase
@@ -640,7 +642,7 @@ async function autoFillLabelsFromLastRecord(company,date,targetData){
 function nowHM(){ const d=new Date(); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
 function stampSaveTime(d){
   if(!d || typeof d!=='object') return;
-  if(RESTRICT && RESTRICT.section==='supplier'){ d.supplierTime = nowHM(); return; }
+  if(RSEC){ d[RSEC==='stock'?'stockTime':'supplierTime'] = nowHM(); return; }
   d.time = nowHM();
 }
 async function saveReport(){
@@ -648,10 +650,10 @@ async function saveReport(){
   if(COMPANIES[company].isLog){ return saveFailed(); }
   if(COMPANIES[company].isMerged){ return saveMergedReport(); }
   try{
-    if(COMPANIES[company].hasTime || (RESTRICT && RESTRICT.section==='supplier')){
+    if(COMPANIES[company].hasTime || RSEC){
       stampSaveTime(currentData);
       const ti=document.getElementById('timeInput'); if(ti && currentData.time) ti.value=currentData.time;
-      if(RESTRICT && RESTRICT.section==='supplier') renderMain(); // show the new "Supplier updated at" remark
+      if(RSEC) renderMain(); // show the new "Supplier/Stock updated at" remark
     }
     const res = await window.storage.set(storageKeyReport(company, currentData.date), JSON.stringify(currentData), STORAGE_SHARED);
     if(res) showToast('Saved ✓ ' + currentData.date);
@@ -750,7 +752,7 @@ function renderMain(){
   topbar.className = 'topbar';
   topbar.innerHTML = `
     <div><label>Date</label><input type="date" id="dateInput" value="${currentData.date}"></div>
-    ${(cfg.hasTime && !(RESTRICT && RESTRICT.section==='supplier')) ? `<div><label>Time</label><input type="time" id="timeInput" value="${currentData.time||''}"></div>` : ''}
+    ${(cfg.hasTime && !RSEC) ? `<div><label>Time</label><input type="time" id="timeInput" value="${currentData.time||''}"></div>` : ''}
   `;
   main.appendChild(topbar);
   document.getElementById('dateInput').onchange = async (e)=>{
@@ -1068,7 +1070,8 @@ function renderStockCard(){
   if(!Array.isArray(currentData.sections.stock)) currentData.sections.stock = [];
   const rows = currentData.sections.stock;
   rows.forEach(r=>{ if(r.branch==null)r.branch=''; if(r.category==null)r.category=''; if(r.total==null)r.total=''; });
-  card.innerHTML = `<div class="card-head"><span>Stock Balance</span></div>`;
+  const stockTimeTag = (RESTRICT && RESTRICT.section==='stock' && currentData.stockTime) ? `<span style="font-weight:600;font-size:11px;opacity:.85;">Stock updated at ${escapeHtml(currentData.stockTime)}</span>` : '';
+  card.innerHTML = `<div class="card-head"><span>Stock Balance</span>${stockTimeTag}</div>`;
   const head = document.createElement('div');
   head.className = 'stock-head';
   head.innerHTML = `<span>Branch</span><span>TV/Laptop/HP/Tablet</span><span>Total</span><span></span>`;
@@ -2182,7 +2185,7 @@ document.getElementById('saveBtn').onclick = saveReport;
   if(RESTRICT){
     // emaxpurchase's view (restricted to the Supplier section) only fills
     // and saves the report — no photo export for this scoped-down view.
-    if(RESTRICT.section==='supplier'){
+    if(RSEC){
       const photoBtnEl = document.getElementById('photoBtn');
       if(photoBtnEl) photoBtnEl.style.display = 'none';
     }

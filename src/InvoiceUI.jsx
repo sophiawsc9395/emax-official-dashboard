@@ -5,7 +5,7 @@
  */
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { supabase, loadData, saveData } from "./storage/index.js";
-import { uploadOrderFile, listInvoiceActionOrders, listPortalPendingOrders } from "./storage/ordersApi.js";
+import { uploadOrderFile, listInvoiceActionOrders, listPortalPendingOrders, getOrder } from "./storage/ordersApi.js";
 import { listCustomers, getPaymentsForCustomers } from "./storage/rtoApi.js";
 import { genSchedule } from "./RTOTab.jsx";
 import {
@@ -550,6 +550,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
   const [prods, setProds] = useState(undefined);
   const [wsOpen, setWsOpen] = useState(false);
   const [work, setWork] = useState(null);
+  const [billTask, setBillTask] = useState(null);
   const refresh = useCallback(async () => {
     const [t, d, o, pr] = await Promise.all([loadSophiaTodos(), loadReportDone(), listInvoiceActionOrders().catch(() => []), loadProducts().catch(() => null)]);
     setTodos(t); setReportDone(d); setOrders(o); setProds(pr);
@@ -632,7 +633,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
         {dpHighN > 0 && <TdGroup title="Daily payments — Dojo & Espace"><TdRow n={dpHighN} alert title="Payments need attention" sub={dpHigh.filter(x => x.count > 0).map(x => `${x.label}: ${x.count}`).join(" · ")} onOpen={() => extras.onGo?.("dailyPayment")} /></TdGroup>}
 
         {(openBills.length + (wsDue ? 1 : 0) + po) > 0 && <TdPri level="mid" n={openBills.length + (wsDue ? 1 : 0) + po} />}
-        {openBills.length > 0 && <TdGroup id="td-open-bills" title="Open bill for AutoCount">{openBills.map((t, i) => <TdRow key={t.id} n={i + 1} title="Open bill in EMAX AutoCount" sub={`${t.customer} · ${t.branch} · ${t.invoiceNo}`} note={t.note} onOpen={() => onOpenOrder(t.orderId)} onDone={() => fin(t.id)} />)}</TdGroup>}
+        {openBills.length > 0 && <TdGroup id="td-open-bills" title="Open bill for AutoCount">{openBills.map((t, i) => <TdRow key={t.id} n={i + 1} title="Open bill in EMAX AutoCount" sub={`${t.customer} · ${t.branch} · ${t.invoiceNo}`} note={t.note} onOpen={() => setBillTask(t)} onDone={() => fin(t.id)} />)}</TdGroup>}
         {wsDue && <TdGroup title="Invoice descriptions"><TdRow n={1} title="Upload AutoCount “Inventory Physical Worksheet” export" sub={prods?.uploadedAt ? `Used for invoice descriptions · last uploaded ${new Date(prods.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Used for invoice descriptions · not uploaded yet"} onOpen={() => setWsOpen(true)} /></TdGroup>}
         {po > 0 && <TdGroup title="Purchase order"><TdRow n={po} title="Submitted quotes waiting" sub="Purchase Order page" onOpen={() => extras.onGo?.("purchaseOrder")} /></TdGroup>}
 
@@ -642,7 +643,62 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
         {repDays.length > 0 && <TdGroup title="Today">{repDays.map(d => <TdRow key={d} n={1} title="Complete the Daily Financial Report" sub={new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} onOpen={extras.onOpenDailyReport} onDone={() => markReportDone(d)} />)}</TdGroup>}
       </div>
     </div>
+    {billTask && <OpenBillModal task={billTask} branchMeta={extras.branchMeta} onClose={() => setBillTask(null)} onDone={() => fin(billTask.id)} />}
     {wsOpen && <InvoiceSettingsModal email={email} onClose={() => { setWsOpen(false); refresh(); }} />}
+  </div>;
+}
+
+/** Sophia: the details to key into AutoCount for one posted invoice — one copy button per field. */
+function OpenBillModal({ task, branchMeta, onClose, onDone }) {
+  const [rows, setRows] = useState(null);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      try {
+        const [o, products] = await Promise.all([getOrder(task.orderId), loadProducts()]);
+        if (!o) throw new Error("Order not found");
+        const bd = o.billingData || {};
+        const inv = await buildInvoice({ order: o, products, invoiceNo: o.invoiceNo || task.invoiceNo });
+        const d = String(bd.billingDate || "").split("-");
+        const price = inv.ok ? inv.total : (parseFloat(bd.cashPriceOnListing) || parseFloat(o.retailPrice) || 0);
+        const r = [
+          ["IC", bd.customerIC], ["Customer name", bd.customerFullName || o.customerName], ["Phone number", bd.customerHP],
+          ["Email address", bd.customerEmail], ["Address", bd.customerAddress], ["Postcode", bd.customerPostCode], ["City", bd.customerCity],
+          ["Date of billing", d.length === 3 ? `${d[2]}/${d[1]}/${d[0]}` : (bd.billingDate || "")],
+          ["Branch", branchMeta?.[o.branch]?.name || o.branch], ["Sales agent", o.salesAgentName || o.salesAgentId],
+          ["Item code", bd.itemCode], ["Description", products?.items?.[String(bd.itemCode || "").trim()] || ""],
+          ["Further description", inv.ok ? inv.copyBlock : ""], ["Price", price ? Number(price).toFixed(2) : ""],
+        ];
+        if (!dead) setRows(r);
+      } catch (e) { console.error(e); if (!dead) setErr("Could not load this order. Please try again."); }
+    })();
+    return () => { dead = true; };
+  }, [task.orderId]);
+  return <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(10,22,40,.5)", zIndex: 400, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 }}>
+    <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 16, width: "min(620px,100%)", maxHeight: "92vh", overflowY: "auto", padding: "18px 20px" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+        <div style={{ fontSize: 16, fontWeight: 800, color: C.navy }}>Open bill in EMAX AutoCount</div>
+        <button onClick={onClose} style={{ border: "none", background: "none", fontSize: 20, cursor: "pointer", color: C.textMid }}>×</button>
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, background: "#F4F6FA", borderRadius: 10, padding: "10px 12px", margin: "6px 0 8px" }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: C.textLight, textTransform: "uppercase", letterSpacing: ".04em" }}>Invoice No.</div>
+        <div style={{ fontSize: 18, fontWeight: 800, color: C.navy, flex: 1 }}>{task.invoiceNo}</div>
+        {task.invoiceNo ? <CopyBtn text={String(task.invoiceNo)} style={{ marginLeft: 0 }} /> : null}
+      </div>
+      <div style={{ fontSize: 12, color: C.textLight, marginBottom: 6 }}>Copy each field one by one</div>
+      {err && <div style={{ color: "#B91C1C", fontSize: 13 }}>{err}</div>}
+      {!rows && !err && <div style={{ color: C.textLight, fontSize: 13 }}>Loading…</div>}
+      {rows && rows.map(([l, v]) => <div key={l} style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: "9px 0", borderTop: "1px solid #EEF1F6" }}>
+        <div style={{ width: 130, flexShrink: 0, fontSize: 11, fontWeight: 700, color: C.textLight, textTransform: "uppercase", letterSpacing: ".04em", paddingTop: 2 }}>{l}</div>
+        <div style={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 600, color: v ? C.navy : "#C3CCDA", whiteSpace: "pre-wrap", wordBreak: "break-word", fontFamily: l === "Further description" ? "ui-monospace,Menlo,Consolas,monospace" : undefined }}>{v || "—"}</div>
+        {v ? <CopyBtn text={String(v)} style={{ marginLeft: 0 }} /> : null}
+      </div>)}
+      <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14 }}>
+        <button style={ghost} onClick={onClose}>Close</button>
+        <button style={btn(C.navy, "#fff")} onClick={() => { onDone(); onClose(); }}>Mark as done</button>
+      </div>
+    </div>
   </div>;
 }
 

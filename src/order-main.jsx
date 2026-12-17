@@ -143,7 +143,9 @@ function OrderOnlyApp(){
   // her own dashboard (App.jsx), so she doesn't need this restricted tab
   // here too. Same precedent as excluding emaxknockoff above — a dedicated
   // login gets its own dedicated access, not a redundant second way in.
-  const canSeeDailyFinancialReport = email === "emaxpurchase@gmail.com"
+  // emaxpurchase fills the Supplier (creditor) part; emaxstock fills the Stock Balance part — each only under the EMAX tab.
+  const reportSection = email === "emaxpurchase@gmail.com" ? "supplier" : email === "emaxstock@gmail.com" ? "stock" : null
+  const canSeeDailyFinancialReport = !!reportSection
 
   return (
     <div style={{ minHeight:"100vh", background:"#F7F9FC", fontFamily:"Inter,-apple-system,sans-serif" }}>
@@ -184,7 +186,7 @@ function OrderOnlyApp(){
           {canSeeStockTransfer && pageTab==="stockTransfer" && <StockTransferTab canCreate={true} branchMeta={branchMeta} email={email} />}
           {canSeeWarranty && pageTab==="warranty" && <WarrantyTab branchMeta={branchMeta} isAdmin={true} email={email} />}
           {canSeeStockWriteOff && pageTab==="stockWriteOff" && <StockWriteOffTab branchMeta={branchMeta} isAdmin={true} email={email} />}
-          {canSeeDailyFinancialReport && pageTab==="dailyFinancialReport" && <DailyReportPanel restrictTo={{company:'emax', section:'supplier'}} onClose={()=>setPageTab('orders')} />}
+          {canSeeDailyFinancialReport && pageTab==="dailyFinancialReport" && <DailyReportPanel restrictTo={{company:'emax', section:reportSection}} onClose={()=>setPageTab('orders')} />}
         </div>
 
         {/* SIDEBAR — right side, collapsible, same treatment as the main dashboard's */}

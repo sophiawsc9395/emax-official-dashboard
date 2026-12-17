@@ -4301,7 +4301,7 @@ export default function App(){
       {tab==="todoPickup"&&<PickupTodoList orders={todoOrders} branchMeta={branchMeta} onUpdateOrder={saveTodoOrder}/>}
       {tab==="todoRto"&&<RTOLatePaymentTodoList customers={todoRtoCustomers} branchMeta={branchMeta} email={currentEmail}/>}
       {tab==="invoiceActions"&&isSophiaMe&&<InvoiceActionsPage email={currentEmail} onOpenOrder={id=>{stageOrderOpen(id);setTab("orders");}}/>}
-      {tab==="sophiaTodo"&&isSophiaMe&&<SophiaTodoPage email={currentEmail} onOpenOrder={id=>{stageOrderOpen(id);setTab("orders");}} extras={{purchaseCount:submittedPurchaseOrderCount,rtoCount:rtoInvoiceCount,dailyPayments:DAILY_PAYMENT_COMPANIES.map(c=>({label:c.label||c.name||c.key,count:pendingDailyPaymentByCompany[c.key]||0})),onGo:t=>setTab(t),onOpenDailyReport:()=>setShowDailyReport(true)}}/>}
+      {tab==="sophiaTodo"&&isSophiaMe&&<SophiaTodoPage email={currentEmail} onOpenOrder={id=>{stageOrderOpen(id);setTab("orders");}} extras={{purchaseCount:submittedPurchaseOrderCount,rtoCount:rtoInvoiceCount,dailyPayments:DAILY_PAYMENT_COMPANIES.map(c=>({label:c.label||c.name||c.key,count:pendingDailyPaymentByCompany[c.key]||0})),branchMeta,onGo:t=>setTab(t),onOpenDailyReport:()=>setShowDailyReport(true)}}/>}
       {tab==="bmsrTodo"&&<BmSrTodoTab srList={srList} branchMeta={branchMeta} email={currentEmail}/>}
       {tab==="rto"&&<RTOTab branchMeta={branchMeta} email={currentEmail}/>}
       {tab==="orders"&&<OrderTab onReturnToOverview={()=>setTab("overview")} branchMeta={branchMeta} isAdmin={true} srList={srList} email={currentEmail}/>}
