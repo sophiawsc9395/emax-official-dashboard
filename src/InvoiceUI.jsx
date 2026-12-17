@@ -651,6 +651,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
 /** Sophia: the details to key into AutoCount for one posted invoice — one copy button per field. */
 function OpenBillModal({ task, branchMeta, onClose, onDone }) {
   const [rows, setRows] = useState(null);
+  const [merchant, setMerchant] = useState("");
   const [err, setErr] = useState("");
   useEffect(() => {
     let dead = false;
@@ -670,7 +671,7 @@ function OpenBillModal({ task, branchMeta, onClose, onDone }) {
           ["Item code", bd.itemCode], ["Description", products?.items?.[String(bd.itemCode || "").trim()] || ""],
           ["Further description", inv.ok ? inv.copyBlock : ""], ["Price", price ? Number(price).toFixed(2) : ""],
         ];
-        if (!dead) setRows(r);
+        if (!dead) { setRows(r); setMerchant(o.orderType === "cash" ? "Cash" : (o.merchant || "")); }
       } catch (e) { console.error(e); if (!dead) setErr("Could not load this order. Please try again."); }
     })();
     return () => { dead = true; };
@@ -686,6 +687,11 @@ function OpenBillModal({ task, branchMeta, onClose, onDone }) {
         <div style={{ fontSize: 18, fontWeight: 800, color: C.navy, flex: 1 }}>{task.invoiceNo}</div>
         {task.invoiceNo ? <CopyBtn text={String(task.invoiceNo)} style={{ marginLeft: 0 }} /> : null}
       </div>
+      {merchant && <div style={{ display: "flex", alignItems: "center", gap: 10, background: "#F4F6FA", borderRadius: 10, padding: "8px 12px", margin: "0 0 8px" }}>
+        <div style={{ fontSize: 11, fontWeight: 700, color: C.textLight, textTransform: "uppercase", letterSpacing: ".04em" }}>Merchant</div>
+        <div style={{ fontSize: 15, fontWeight: 800, color: C.navy, flex: 1 }}>{merchant}</div>
+        <CopyBtn text={merchant} style={{ marginLeft: 0 }} />
+      </div>}
       <div style={{ fontSize: 12, color: C.textLight, marginBottom: 6 }}>Copy each field one by one</div>
       {err && <div style={{ color: "#B91C1C", fontSize: 13 }}>{err}</div>}
       {!rows && !err && <div style={{ color: C.textLight, fontSize: 13 }}>Loading…</div>}
