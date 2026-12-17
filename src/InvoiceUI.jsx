@@ -5,7 +5,7 @@
  */
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { supabase, loadData, saveData } from "./storage/index.js";
-import { uploadOrderFile, listInvoiceActionOrders } from "./storage/ordersApi.js";
+import { uploadOrderFile, listInvoiceActionOrders, listPortalPendingOrders } from "./storage/ordersApi.js";
 import { listCustomers, getPaymentsForCustomers } from "./storage/rtoApi.js";
 import { genSchedule } from "./RTOTab.jsx";
 import {
@@ -373,6 +373,23 @@ function InvoiceSettingsModal({ email, onClose }) {
 }
 
 /* ───────────── Daily Financial Report reminder (one task per day) ───────────── */
+/** Standing task: the AutoCount "Inventory Physical Worksheet" export (used for invoice descriptions) is due when never uploaded or older than 7 days. */
+export const worksheetDue = p => !p?.uploadedAt || (Date.now() - new Date(p.uploadedAt).getTime()) > 7 * 86400000;
+const JCL_APPS_KEY = "emax_v5_jcl_applications", CHAILEASE_APPS_KEY = "emax_v5_chailease_applications";
+/** What Sophia has to action in the JCL / Chailease application pages and in Order Tracking. */
+async function loadWork() {
+  const [jcl, ch, portal] = await Promise.all([loadData(JCL_APPS_KEY), loadData(CHAILEASE_APPS_KEY), listPortalPendingOrders().catch(() => [])]);
+  const cnt = list => {
+    const a = Array.isArray(list) ? list : [];
+    return {
+      fresh: a.filter(x => x.step === 1 && !(x.amendmentRequestedDate && !x.amendmentRespondedDate)).length,
+      amend: a.filter(x => x.step === 6).length,
+    };
+  };
+  const j = cnt(jcl), c = cnt(ch);
+  return { jclNew: j.fresh, jclAmend: j.amend, chNew: c.fresh, chAmend: c.amend, portal: portal.length };
+}
+const workTotal = w => (w ? w.jclNew + w.jclAmend + w.chNew + w.chAmend + w.portal : 0);
 export const DAILY_REPORT_KEY = "emax_v5_sophia_dailyreport_done";
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 /** The task refreshes every day: only today's report is listed (nothing carries over). */
@@ -389,12 +406,12 @@ async function markReportDone(day) {
 
 /* ───────────── Badges ───────────── */
 export function useInvoiceBadges(enabled) {
-  const [counts, setCounts] = useState({ actions: 0, todos: 0, daily: 0 });
+  const [counts, setCounts] = useState({ actions: 0, todos: 0, daily: 0, work: null });
   const refresh = useCallback(async () => {
     if (!enabled) return;
     try {
-      const [orders, todos, done] = await Promise.all([listInvoiceActionOrders(), loadSophiaTodos(), loadReportDone()]);
-      setCounts({ daily: pendingReportDays(done).length, actions: orders.filter(o => o.step === 6 ? !!o.billingData && !o.invoiceGen : o.invoiceGen?.status === "reported").length, todos: todos.filter(t => t.status === "todo").length });
+      const [orders, todos, done, prods, work] = await Promise.all([listInvoiceActionOrders(), loadSophiaTodos(), loadReportDone(), loadProducts(), loadWork().catch(() => null)]);
+      setCounts({ daily: pendingReportDays(done).length, actions: orders.filter(o => o.step === 6 ? !!o.billingData && !o.invoiceGen : o.invoiceGen?.status === "reported").length, todos: todos.filter(t => t.status === "todo").length + (worksheetDue(prods) ? 1 : 0) + workTotal(work), work });
     } catch { /* keep last */ }
   }, [enabled]);
   useEffect(() => {
@@ -402,7 +419,7 @@ export function useInvoiceBadges(enabled) {
     refresh();
     const ch = supabase.channel("invoice-actions-notify")
       .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, refresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "app_storage", filter: `key=in.(${SOPHIA_TODO_KEY},${DAILY_REPORT_KEY})` }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "app_storage", filter: `key=in.(${SOPHIA_TODO_KEY},${DAILY_REPORT_KEY},${JCL_APPS_KEY},${CHAILEASE_APPS_KEY})` }, refresh)
       .subscribe();
     const id = setInterval(refresh, 90000);
     window.addEventListener(INVOICE_CHANGED_EVENT, refresh);
@@ -502,9 +519,13 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
   const [todos, setTodos] = useState(null);
   const [orders, setOrders] = useState(null);
   const [reportDone, setReportDone] = useState([]);
+  const [prods, setProds] = useState(undefined);
+  const [wsOpen, setWsOpen] = useState(false);
+  const [work, setWork] = useState(null);
   const refresh = useCallback(async () => {
-    const [t, d, o] = await Promise.all([loadSophiaTodos(), loadReportDone(), listInvoiceActionOrders().catch(() => [])]);
-    setTodos(t); setReportDone(d); setOrders(o);
+    const [t, d, o, pr] = await Promise.all([loadSophiaTodos(), loadReportDone(), listInvoiceActionOrders().catch(() => []), loadProducts().catch(() => null)]);
+    setTodos(t); setReportDone(d); setOrders(o); setProds(pr);
+    loadWork().then(setWork).catch(() => {});
   }, []);
   const [, setTick] = useState(0);
   // Live page: refreshes the moment an order / to-do changes anywhere (like the Purchase Order page),
@@ -514,7 +535,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
     window.addEventListener(INVOICE_CHANGED_EVENT, refresh);
     const ch = supabase.channel("sophia-todo-page")
       .on("postgres_changes", { event: "*", schema: "public", table: "orders" }, refresh)
-      .on("postgres_changes", { event: "*", schema: "public", table: "app_storage", filter: `key=in.(${SOPHIA_TODO_KEY},${DAILY_REPORT_KEY})` }, refresh)
+      .on("postgres_changes", { event: "*", schema: "public", table: "app_storage", filter: `key=in.(${SOPHIA_TODO_KEY},${DAILY_REPORT_KEY},${JCL_APPS_KEY},${CHAILEASE_APPS_KEY})` }, refresh)
       .subscribe();
     const id = setInterval(() => { setTick(x => x + 1); refresh(); }, 60000);
     return () => { window.removeEventListener(INVOICE_CHANGED_EVENT, refresh); supabase.removeChannel(ch); clearInterval(id); };
@@ -532,7 +553,8 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
   const rto = extras.rtoCount || 0;
   const dp = extras.dailyPayments || [];
   const dpTotal = dp.reduce((a, x) => a + x.count, 0);
-  const waiting = repDays.length + reported.length + toPost.length + openBills.length + po + rto + dpTotal;
+  const wsDue = prods !== undefined && worksheetDue(prods);
+  const waiting = repDays.length + reported.length + toPost.length + openBills.length + (wsDue ? 1 : 0) + workTotal(work) + po + rto + dpTotal;
   const doneN = doneToday.length + (reportDoneToday ? 1 : 0);
   const pct = doneN + waiting ? Math.round((doneN / (doneN + waiting)) * 100) : 100;
   const h = new Date().getHours();
@@ -564,11 +586,18 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
         {!loading && waiting === 0 && <div style={{ color: "#6B7689", fontSize: 13.5, background: "#FAFBFC", borderRadius: 12, padding: 14, marginTop: 14 }}>All clear. Nothing waiting. 🎉</div>}
         {repDays.length > 0 && <><TdSec>TODAY</TdSec>
           {repDays.map(d => <TdRow key={d} n={1} title="Complete the Daily Financial Report" sub={new Date(d + "T00:00:00").toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })} onOpen={extras.onOpenDailyReport} onDone={() => markReportDone(d)} />)}</>}
-        {(reported.length + toPost.length + openBills.length) > 0 && <><TdSec>INVOICES</TdSec>
+        {(reported.length + toPost.length + openBills.length + (wsDue ? 1 : 0)) > 0 && <><TdSec>INVOICES</TdSec>
           {(() => { let i = 0; return <>
             {reported.map(o => <TdRow key={o.id} n={++i} alert title="Branch reported a mistake" sub={`${o.branch} · ${o.billingData?.customerFullName || o.customerName} · ${o.invoiceNo || ""}`} note={o.invoiceGen?.reportRemark ? `“${o.invoiceGen.reportRemark}”` : null} onOpen={() => onOpenOrder(o.id)} />)}
             {toPost.map(o => <TdRow key={o.id} n={++i} title="Check & post invoice" sub={`${o.branch} · ${o.billingData?.customerFullName || o.customerName} · ${o.phoneModel || ""}`} onOpen={() => onOpenOrder(o.id)} />)}
+            {wsDue && <TdRow n={++i} title="Upload AutoCount “Inventory Physical Worksheet” export" sub={prods?.uploadedAt ? `Used for invoice descriptions · last uploaded ${new Date(prods.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Used for invoice descriptions · not uploaded yet"} onOpen={() => setWsOpen(true)} />}
             {openBills.map(t => <TdRow key={t.id} n={++i} title="Open bill in EMAX AutoCount" sub={`${t.customer} · ${t.branch} · ${t.invoiceNo}`} note={t.note} onOpen={() => onOpenOrder(t.orderId)} onDone={() => fin(t.id)} />)}</>; })()}</>}
+        {work && (work.jclNew + work.jclAmend + work.chNew + work.chAmend) > 0 && <><TdSec>APPLICATIONS</TdSec>
+          {work.jclNew > 0 && <TdRow n={work.jclNew} title="JCL — new application" sub="Review and submit to JCL" onOpen={() => extras.onGo?.("jclApplications")} />}
+          {work.jclAmend > 0 && <TdRow n={work.jclAmend} title="JCL — device amendment" sub="Resubmit to JCL after the branch changed the device" onOpen={() => extras.onGo?.("jclApplications")} />}
+          {work.chNew > 0 && <TdRow n={work.chNew} title="Chailease — new application" sub="Review and submit to Chailease" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
+          {work.chAmend > 0 && <TdRow n={work.chAmend} title="Chailease — device amendment" sub="Resubmit to Chailease after the branch changed the device" onOpen={() => extras.onGo?.("chaileaseApplications")} />}</>}
+        {work && work.portal > 0 && <><TdSec>ORDER PAGE</TdSec><TdRow n={work.portal} title="Chailease portal submission" sub="Upload the customer's collection proof to the Chailease portal" onOpen={() => { try { sessionStorage.setItem("orderView", "list"); sessionStorage.setItem("orderFilter", "chaileasePortal"); } catch { /* */ } extras.onGo?.("orders"); }} /></>}
         {po > 0 && <><TdSec>PURCHASE ORDER</TdSec><TdRow n={po} title="Submitted quotes waiting" sub="Purchase Order page" onOpen={() => extras.onGo?.("purchaseOrder")} /></>}
         {rto > 0 && <><TdSec>RENT TO OWN</TdSec><TdRow n={rto} title="Open invoices in AutoCount" sub="Payment received, invoice not yet opened" onOpen={() => { try { sessionStorage.setItem("rtoView", "todo"); } catch { /* */ } extras.onGo?.("rto"); }} /></>}
         {dpTotal > 0 && <><TdSec>DAILY PAYMENT</TdSec><TdRow n={dpTotal} title="Payments need attention" sub={dp.filter(x => x.count > 0).map(x => `${x.label}: ${x.count}`).join(" · ")} onOpen={() => extras.onGo?.("dailyPayment")} /></>}
@@ -581,6 +610,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
             {doneToday.map(t => <TdRow key={t.id} n="✓" done title="Opened bill in EMAX AutoCount" sub={`${t.customer} · ${t.invoiceNo}`} onOpen={() => onOpenOrder(t.orderId)} />)}</div>}
       </div>
     </div>
+    {wsOpen && <InvoiceSettingsModal email={email} onClose={() => { setWsOpen(false); refresh(); }} />}
   </div>;
 }
 

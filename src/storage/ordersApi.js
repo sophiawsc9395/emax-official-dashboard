@@ -179,6 +179,13 @@ export async function listInvoiceActionOrders() {
   return rows.filter(r => (seen.has(r.id) ? false : (seen.add(r.id), true))).map(rowToOrder);
 }
 
+// Chailease orders sitting at step 9 = waiting for the "Chailease Portal Submission".
+export async function listPortalPendingOrders() {
+  const { data, error } = await supabase.from(ORDERS_TABLE).select("*").eq("step", 9).eq("cancelled", false);
+  if (error) { console.error("listPortalPendingOrders error:", error); return []; }
+  return (data || []).map(rowToOrder).filter(o => o.merchant === "Chailease" && o.orderType !== "cash");
+}
+
 // Purchase Order page only ever cares about orders that were originally
 // marked Stock Request — filtering at the database level here (rather than
 // fetching every order that ever existed and filtering client-side, which

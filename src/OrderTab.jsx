@@ -1229,7 +1229,7 @@ function BillingForm({order,onSubmit,onCancel}){
   const isCashOrder=order.orderType==="cash";
   const REQUIRED=["billingDate","customerFullName","customerIC","customerHP","customerEmail","customerAddress","customerPostCode","customerCity","itemCode","imeiSerial",...(isCashOrder?[]:["cashPriceOnListing","monthlyInstallment"])];
   const isChailease=order.merchant==="Chailease";
-  const FILE_FIELDS=isCashOrder?[["deviceSerialImg","Device Serial No. Image",true],["freeGiftSerialImg","Free Gift Serial No. Image",false]]:[["deviceSerialImg","Device Serial No. Image",true],["freeGiftSerialImg","Free Gift Serial No. Image",false],...(isChailease?[]:[["resultListFile","Result Listing File",true]]),["agreementFile","Agreement File",true]];
+  const FILE_FIELDS=isCashOrder?[["deviceSerialImg","Device Serial No. Image",true],["freeGiftSerialImg","Free Gift Serial No. Image",false]]:[["deviceSerialImg","Device Serial No. Image",true],["freeGiftSerialImg","Free Gift Serial No. Image",false],...(isChailease?[]:[["resultListFile","Result Listing File",true]])];
   const missingFiles=FILE_FIELDS.filter(([k,,req])=>req&&!fls[k]&&!f[k]).map(([k])=>k);
   const missing=[...REQUIRED.filter(k=>!f[k]?.toString().trim()),...missingFiles];
   const submit=async()=>{
@@ -3333,7 +3333,7 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
   const [view,setView]=useState(()=>sessionStorage.getItem("orderView")||"list");
   const [selected,setSelected]=useState(()=>{try{const s=sessionStorage.getItem("orderSelected");return s?JSON.parse(s):null;}catch{return null;}});
   const [editOrder,setEditOrder]=useState(null);
-  const [filterPhase,setFilterPhase]=useState("all");
+  const [filterPhase,setFilterPhase]=useState(()=>{try{const f=sessionStorage.getItem("orderFilter");if(f){sessionStorage.removeItem("orderFilter");return f;}}catch(e){}return"all";});
   const [filterBranch,setFilterBranch]=useState("ALL");
   const [filterAgent,setFilterAgent]=useState("ALL");
   const [filterMerchant,setFilterMerchant]=useState("ALL");
