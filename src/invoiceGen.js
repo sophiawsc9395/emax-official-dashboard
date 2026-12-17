@@ -206,15 +206,20 @@ export async function buildInvoice({ order, products, invoiceNo }) {
   if (!itemCode) errors.push("Item Code is empty in the Billing Request.");
   else if (!mainDesc) errors.push(`Item code "${itemCode}" not found in the Product List. Upload the latest Excel in Invoice Settings.`);
 
-  const giftCode = String(bd.freeGiftItemCode || "").trim();
-  const giftName = String(bd.freeGiftItemName || "").trim();
+  const isNA = v => /^(n\/?a|nil|none|no|-+|—|0)?$/i.test(String(v || "").trim());
+  const rawGiftCode = String(bd.freeGiftItemCode || "").trim();
+  const rawGiftName = String(bd.freeGiftItemName || "").trim();
+  const giftCode = isNA(rawGiftCode) ? "" : rawGiftCode;
+  const giftName = isNA(rawGiftName) ? "" : rawGiftName;
   let giftDesc = null;
   if (giftCode) {
     giftDesc = items[giftCode];
-    if (!giftDesc) errors.push(`Free gift item code "${giftCode}" not found in the Product List.`);
+    if (!giftDesc) warnings.push(`Free gift item code "${giftCode}" not found in the Product List — invoice generated WITHOUT the free gift. Add it to the Excel or fix the code, then check again.`);
   } else if (giftName) {
     giftDesc = giftName;
     warnings.push("Free gift has a name but no item code — the typed name is used on the invoice.");
+  } else if (rawGiftCode || rawGiftName) {
+    warnings.push(`Free gift was filled as "${rawGiftCode || rawGiftName}" — Free Gift not found, invoice generated WITHOUT a free gift.`);
   }
 
   const price = num(bd.cashPriceOnListing) || num(order.financePrice);
@@ -227,7 +232,7 @@ export async function buildInvoice({ order, products, invoiceNo }) {
   const deposit = num(liveVal(order, bd, "deposit"));
   const monthly = num(liveVal(order, bd, "monthlyInstallment"));
   const serial = String(bd.imeiSerial || "").trim();
-  const giftSerial = String(bd.freeGiftSerialNo || "").trim();
+  const giftSerial = giftDesc && !isNA(bd.freeGiftSerialNo) ? String(bd.freeGiftSerialNo || "").trim() : "";
 
   if (!customerName) errors.push("Customer name is empty.");
   if ((type === "AEON" || type === "JCL" || type === "CHAILEASE") && !agreementNo) errors.push("Agreement No. / Case ID No. is empty on the order.");

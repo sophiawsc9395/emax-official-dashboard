@@ -143,7 +143,11 @@ export function InvoiceSplit({ order, onUpdate, children }) {
   useEffect(() => { reload(); window.addEventListener(INVOICE_CHANGED_EVENT, reload); return () => window.removeEventListener(INVOICE_CHANGED_EVENT, reload); }, [reload]);
 
   const yyMM = yyMMOf(order.billingData?.billingDate);
-  const peekNo = g ? order.invoiceNo : invoiceNoFor(yyMM, parseInt(settings?.numbering?.[yyMM], 10) || 1);
+  const autoNo = g ? order.invoiceNo : invoiceNoFor(yyMM, parseInt(settings?.numbering?.[yyMM], 10) || 1);
+  // Sophia can type a different invoice number before posting (or when posting a corrected version).
+  const [customNo, setCustomNo] = useState("");
+  const [editingNo, setEditingNo] = useState(false);
+  const peekNo = customNo.trim() || autoNo;
   const depKey = JSON.stringify([order.billingData, order.agreementNumber, order.stampingFee, order.deposit, order.monthlyInstallment, order.financePrice, order.merchant, order.orderType, order.customerName, peekNo, products?.uploadedAt]);
   useEffect(() => {
     if (!products || !settings) return;
@@ -166,7 +170,15 @@ export function InvoiceSplit({ order, onUpdate, children }) {
     let alloc = null;
     try {
       let invNo = order.invoiceNo;
-      if (!posted) { alloc = await allocateInvoiceNumber(yyMM); invNo = alloc.invoiceNo; }
+      if (customNo.trim() && customNo.trim() !== autoNo) {
+        // Her own number: use it as typed. If it is in the usual format for this month and at/above the counter, move the counter on after it.
+        invNo = customNo.trim();
+        const m = /^EM\/IN-(\d{4})\/(\d+)$/.exec(invNo);
+        if (!posted && m && m[1] === yyMM) {
+          const st = await loadInvoiceSettings(); const nxt = parseInt(st.numbering?.[yyMM], 10) || 1, n = parseInt(m[2], 10);
+          if (n >= nxt) { st.numbering = { ...(st.numbering || {}), [yyMM]: n + 1 }; await saveInvoiceSettings(st); }
+        }
+      } else if (!posted) { alloc = await allocateInvoiceNumber(yyMM); invNo = alloc.invoiceNo; }
       const inv = withInvoiceNo(live, invNo);
       const file = await pdfFileFor(inv.ops, invNo);
       const ref = await uploadOrderFile(order.id, file, file.name);
@@ -203,7 +215,15 @@ export function InvoiceSplit({ order, onUpdate, children }) {
 
   const left = <div style={{ ...(wide ? { flex: "0 0 46%", position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto" } : { flex: "1 1 100%" }), background: "#E9ECF2", borderRadius: 12, padding: 10, boxSizing: "border-box", minWidth: 0 }}>
     <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-      <span style={{ fontWeight: 800, fontSize: 13, color: C.navy }}>Invoice {peekNo || ""}{g ? ` · v${g.version}` : ""}</span>{statusChip}
+      {editingNo
+        ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+          <input autoFocus value={customNo} placeholder={autoNo} onChange={e => setCustomNo(e.target.value)} onKeyDown={e => { if (e.key === "Enter") setEditingNo(false); }} style={{ width: 170, padding: "5px 8px", fontSize: 12.5, fontWeight: 700, border: `1px solid ${C.border}`, borderRadius: 6, color: C.navy }} />
+          <button style={{ ...ghost, padding: "5px 9px", fontSize: 11 }} onClick={() => setEditingNo(false)}>OK</button>
+          {customNo && <button style={{ ...ghost, padding: "5px 9px", fontSize: 11 }} onClick={() => { setCustomNo(""); setEditingNo(false); }}>Reset</button>}
+        </span>
+        : <><span style={{ fontWeight: 800, fontSize: 13, color: C.navy }}>Invoice {peekNo || ""}{g ? ` · v${g.version}` : ""}</span>
+          <button onClick={() => setEditingNo(true)} title="Change the invoice number" style={{ ...ghost, padding: "3px 9px", fontSize: 11 }}>Edit number</button></>}{statusChip}
+      {customNo.trim() && customNo.trim() !== autoNo && <span style={{ fontSize: 11, color: C.amber, fontWeight: 600 }}>custom number</span>}
     </div>
     {g?.status === "reported" && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#7F1D1D" }}>
       <b>{g.reportBy} · {g.reportAt ? new Date(g.reportAt).toLocaleString("en-GB") : ""}</b><br />{g.reportRemark}

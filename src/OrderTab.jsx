@@ -1637,22 +1637,22 @@ function BillingDetailsCard({billingData:bd,isCash,title="Billing Request Detail
   const hasFiles=fileKeys.some(([k])=>bd[k]);
   return<div className="order-info-card" style={{background:C.surface,borderRadius:9,padding:"12px 14px",border:`1px solid ${C.border}`,marginBottom:12}}>
     <div style={{...lbl,marginBottom:4}}>{title}</div>
-    <div className="order-info-grid">
+    <div className="order-info-grid" style={copyable?{gridTemplateColumns:"1fr"}:undefined}>
       {rows.map(([l,v])=><div key={l} style={{padding:"6px 0",borderBottom:`1px solid ${C.border}`,minWidth:0}}>
         <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>{l}</div>
-        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{v||"—"}{copyable&&v&&<CopyBtn text={String(v)}/>}</div>
+        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600,...(copyable?{whiteSpace:"normal",overflow:"visible",textOverflow:"clip",wordBreak:"break-word"}:{})}}>{v||"—"}{copyable&&v&&<CopyBtn text={String(v)}/>}</div>
       </div>)}
       {bd.customerEmail&&<div className="oi-full" style={{padding:"6px 0",borderBottom:`1px solid ${C.border}`,minWidth:0}}>
         <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>Email</div>
-        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{bd.customerEmail}{copyable&&<CopyBtn text={String(bd.customerEmail)}/>}</div>
+        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600,...(copyable?{whiteSpace:"normal",overflow:"visible",textOverflow:"clip",wordBreak:"break-word"}:{})}}>{bd.customerEmail}{copyable&&<CopyBtn text={String(bd.customerEmail)}/>}</div>
       </div>}
       {bd.customerAddress&&<div className="oi-full" style={{padding:"6px 0",borderBottom:`1px solid ${C.border}`,minWidth:0}}>
         <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>Address{(bd.customerPostCode||bd.customerCity)?` (${[bd.customerPostCode,bd.customerCity].filter(Boolean).join(", ")})`:""}</div>
-        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{bd.customerAddress}{copyable&&<CopyBtn text={[bd.customerAddress,bd.customerPostCode,bd.customerCity].filter(Boolean).join(", ")}/>}</div>
+        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600,...(copyable?{whiteSpace:"normal",overflow:"visible",textOverflow:"clip",wordBreak:"break-word"}:{})}}>{bd.customerAddress}{copyable&&<CopyBtn text={[bd.customerAddress,bd.customerPostCode,bd.customerCity].filter(Boolean).join(", ")}/>}</div>
       </div>}
       {(bd.freeGiftItemCode||bd.freeGiftItemName)&&<div className="oi-full" style={{padding:"6px 0",minWidth:0}}>
         <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>Free Gift</div>
-        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{bd.freeGiftItemCode||"—"}{bd.freeGiftItemName?` · ${bd.freeGiftItemName}`:""}{bd.freeGiftSerialNo?` · Serial: ${bd.freeGiftSerialNo}`:""}</div>
+        <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600,...(copyable?{whiteSpace:"normal",overflow:"visible",textOverflow:"clip",wordBreak:"break-word"}:{})}}>{bd.freeGiftItemCode||"—"}{bd.freeGiftItemName?` · ${bd.freeGiftItemName}`:""}{bd.freeGiftSerialNo?` · Serial: ${bd.freeGiftSerialNo}`:""}</div>
       </div>}
     </div>
     <div style={{...lbl,margin:"10px 0 6px"}}>Uploaded Files</div>
