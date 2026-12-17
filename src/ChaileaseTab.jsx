@@ -23,6 +23,7 @@ export const CHAILEASE_KEY="emax_v5_chailease_applications";
 
 const STEPS=[
   {step:1,label:"New Application",color:"#1D4ED8",bg:"#EFF6FF"},
+  {step:7,label:"Pending Customer Submission",color:"#0E7490",bg:"#ECFEFF"},
   {step:2,label:"Submitted to Chailease",color:"#7C3AED",bg:"#F5F0FF"},
   {step:3,label:"Follow-Up Required",color:"#B45309",bg:"#FFFBEB"},
   {step:4,label:"Approved by Chailease",color:"#15803D",bg:"#F0FDF4"},
@@ -30,6 +31,10 @@ const STEPS=[
   {step:6,label:"Device Amendment Pending",color:"#B45309",bg:"#FFFBEB"},
 ];
 const stepDef=n=>STEPS.find(s=>s.step===n)||STEPS[0];
+// Flow order: New Application → Pending Customer Submission (7) → Submitted (2) → Follow-Up (3) → Approved (4) / Rejected (5).
+// Step 7 was added later, so ordering goes by rank, not by the raw step number.
+const RANK={1:1,7:2,2:3,3:4,4:5,5:6,6:7};
+const rk=n=>RANK[n]||n;
 
 const Ic={
   chevL:<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polyline points="15 18 9 12 15 6"/></svg>,
@@ -46,26 +51,26 @@ const Ic={
   check:<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>,
   download:<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>,
 };
-const STEP_ICONS={1:Ic.fileText,2:Ic.share2,3:Ic.alertCircle,4:Ic.checkCircle,5:Ic.x,6:Ic.edit};
-const SHORT_LABELS={1:"New App",2:"Submitted",3:"Follow-Up",4:"Approved",5:"Rejected"};
+const STEP_ICONS={1:Ic.fileText,7:Ic.fileText,2:Ic.share2,3:Ic.alertCircle,4:Ic.checkCircle,5:Ic.x,6:Ic.edit};
+const SHORT_LABELS={1:"New App",7:"Pending Customer",2:"Submitted",3:"Follow-Up",4:"Approved",5:"Rejected"};
 
 function ProgressBar({step,history=[]}){
   // Step 6 (Device Amendment Pending) is an exceptional branch, not part
   // of the normal 1-5 sequence — only show it in the linear progress bar
   // for an application that's actually been through it, so every other
   // application's progress bar isn't cluttered with an irrelevant bubble.
-  const pctStep=step===6?4:step;
-  const pct=Math.round(((Math.min(pctStep,5)-1)/4)*100);
+  const pctStep=step===6?rk(4):rk(step);
+  const pct=Math.round(((Math.min(pctStep,6)-1)/5)*100);
   const cur=stepDef(step);
   const visibleSteps=STEPS.filter(s=>{
     if(s.step===6)return step===6||history.some(h=>h.step===6);
-    const skippedInPast=step>s.step&&!history.some(h=>h.step===s.step);
+    const skippedInPast=rk(step)>rk(s.step)&&!history.some(h=>h.step===s.step);
     return!skippedInPast;
   });
   return<div style={{...card,padding:"16px 18px",marginBottom:14}}>
     <div style={{display:"flex",width:"100%"}}>
       {visibleSteps.map((s,i)=>{
-        const done=step>s.step&&history.some(h=>h.step===s.step),active=step===s.step;
+        const done=rk(step)>rk(s.step)&&history.some(h=>h.step===s.step),active=step===s.step;
         return<div key={s.step} style={{flex:i<visibleSteps.length-1?1:"0 0 auto",display:"flex",flexDirection:"column",alignItems:"flex-start"}}>
           <div style={{display:"flex",alignItems:"center",width:"100%"}}>
             <div style={{width:24,height:24,borderRadius:"50%",background:done?C.navy:active?C.blueBright:"#E4EAF2",border:`2px solid ${done?C.navy:active?C.blueBright:"#E4EAF2"}`,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,color:"#fff",transition:"all .2s"}}>
@@ -83,7 +88,7 @@ function ProgressBar({step,history=[]}){
       <div style={{height:"100%",width:`${pct}%`,background:`linear-gradient(90deg,${C.blue},${C.blueBright})`,borderRadius:2,transition:"width .5s cubic-bezier(.4,0,.2,1)"}}/>
     </div>
     <div style={{display:"flex",justifyContent:"space-between",marginTop:4,fontSize:10,color:C.textLight}}>
-      <span>{step===6?cur.label:`Step ${step} of 5${cur?` — ${cur.label}`:""}`}</span><span style={{fontWeight:700,color:C.blue}}>{pct}%</span>
+      <span>{step===6?cur.label:`Step ${rk(step)} of 6${cur?` — ${cur.label}`:""}`}</span><span style={{fontWeight:700,color:C.blue}}>{pct}%</span>
     </div>
   </div>;
 }
@@ -451,11 +456,11 @@ function TimelineSegment({steps,hist,curStep,isFinalSegment,stepDocs}){
   // actually happened to this application.
   const visibleSteps=steps.filter(s=>{
     if(s.step===6)return curStep===6||hist.some(h=>h.step===6);
-    const skippedInPast=curStep>s.step&&!hist.some(h=>h.step===s.step);
+    const skippedInPast=rk(curStep)>rk(s.step)&&!hist.some(h=>h.step===s.step);
     return!skippedInPast;
   });
   return<>{visibleSteps.map((s,i)=>{
-    const done=curStep>s.step&&hist.some(h=>h.step===s.step);
+    const done=rk(curStep)>rk(s.step)&&hist.some(h=>h.step===s.step);
     const active=curStep===s.step;
     const histEntries=hist.filter(h=>h.step===s.step);
     const docs=(stepDocs?.[s.step]||[]).filter(d=>d.doc);
@@ -463,7 +468,7 @@ function TimelineSegment({steps,hist,curStep,isFinalSegment,stepDocs}){
     return<div key={s.step} style={{display:"flex",position:"relative"}}>
       {!isLast&&<div style={{position:"absolute",left:11,top:24,width:1,height:"calc(100% + 2px)",background:done?C.navy+"30":C.border,zIndex:0}}/>}
       <div style={{flexShrink:0,width:22,height:22,borderRadius:"50%",background:done?C.navy:active?C.blueBright:C.surface,border:`2px solid ${done?C.navy:active?C.blueBright:C.border}`,display:"flex",alignItems:"center",justifyContent:"center",zIndex:1,marginRight:10,marginTop:1,color:"#fff"}}>
-        {done?<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>:active?<div style={{width:6,height:6,borderRadius:"50%",background:"#fff"}}/>:<span style={{fontSize:8,fontWeight:700,color:C.textLight}}>{s.step}</span>}
+        {done?<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>:active?<div style={{width:6,height:6,borderRadius:"50%",background:"#fff"}}/>:<span style={{fontSize:8,fontWeight:700,color:C.textLight}}>{rk(s.step)}</span>}
       </div>
       <div style={{flex:1,paddingBottom:isLast?0:14,paddingTop:1,minWidth:0}}>
         <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap"}}>
@@ -801,10 +806,18 @@ function AdminActions({app,onSaved,onCreateOrder}){
   const [rejectedRemark,setRejectedRemark]=useState("");
   const [saving,setSaving]=useState(false);
 
+  // New Application → Pending Customer Submission (waiting for the customer to submit to Chailease).
   const submitToChailease=async()=>{
     setSaving(true);
+    await onSaved({...app,step:7,
+      history:[...(app.history||[]),{step:7,date:nowDate(),time:nowTime(),note:"Pending customer submission to Chailease"}]});
+    setSaving(false);
+  };
+  // Pending Customer Submission → Submitted to Chailease (then Approve / Reject / Follow-Up).
+  const customerSubmitted=async()=>{
+    setSaving(true);
     await onSaved({...app,step:2,submittedToChaileaseDate:nowDate(),
-      history:[...(app.history||[]),{step:2,date:nowDate(),time:nowTime(),note:"Submitted to Chailease"}]});
+      history:[...(app.history||[]),{step:2,date:nowDate(),time:nowTime(),note:"Customer submitted to Chailease"}]});
     setSaving(false);
   };
   // Applies the branch's requested device/price change (see AmendDeviceBox
@@ -932,6 +945,10 @@ function AdminActions({app,onSaved,onCreateOrder}){
     <PBtn onClick={resubmitAfterAmendment} disabled={saving} style={{width:"100%",justifyContent:"center"}}>{saving?"Saving…":"Resubmit to Chailease"}</PBtn>
   </ActionBox>;
 
+  if(app.step===7)return<ActionBox title="Pending Customer Submission" desc="Waiting for the customer to submit the application to Chailease.">
+    <PBtn onClick={customerSubmitted} disabled={saving} style={{width:"100%",justifyContent:"center"}}>{saving?"Saving…":"Customer Submitted to Chailease"}</PBtn>
+  </ActionBox>;
+
   if(app.step===4)return<ActionBox title="Approved by Chailease">
     <div style={{fontSize:12,color:"#15803D",fontWeight:600}}>Approved {fDate(app.approvedDate)}{app.linkedOrderId?" — order created on Order page":""}{app.approvedRemark?` — ${app.approvedRemark}`:""}</div>
   </ActionBox>;
@@ -947,10 +964,10 @@ function AdminActions({app,onSaved,onCreateOrder}){
     <div style={{fontSize:12,color:"#B45309"}}>Waiting on branch to correct and resubmit this application.</div>
   </ActionBox>;
 
-  if(app.step===1)return<ActionBox title="Next: Submit to Chailease" desc="New application ready to be submitted to Chailease for review.">
+  if(app.step===1)return<ActionBox title="Next: Pending Customer Submission" desc="New application checked and ready for the customer to submit to Chailease.">
     <div style={{display:"flex",flexDirection:"column",gap:8}}>
       {!showAmendment&&<div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-        <PBtn onClick={submitToChailease} disabled={saving} style={{flex:1,justifyContent:"center"}}>{saving?"Saving…":"Submit to Chailease"}</PBtn>
+        <PBtn onClick={submitToChailease} disabled={saving} style={{flex:1,justifyContent:"center"}}>{saving?"Saving…":"Proceed to Customer Submission"}</PBtn>
         <GBtn onClick={()=>setShowAmendment(true)} style={{fontSize:12,color:"#B45309",borderColor:"#FDE68A"}}>Request Amendment</GBtn>
       </div>}
       {showAmendment&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:10}}>

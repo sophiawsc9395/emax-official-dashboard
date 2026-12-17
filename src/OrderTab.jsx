@@ -94,6 +94,35 @@ const checklistItemsFor=merchant=>merchant==="JCL"?JCL_CHECKLIST_ITEMS:AEON_CHEC
 // kept out of the static STEPS entry for step 8 since that list applies to
 // every merchant; merged in only for Chailease orders via needsFilesFor().
 const CHAILEASE_EXTRA_FILES=[{key:"jomAuroEMandate",label:"Jom Auto (E-Mandate) Screenshot"}];
+// Sophia-only, Chailease orders: one ZIP with the Phone Collection Proofs + Jom Auto (E-Mandate) screenshot of a timeline entry.
+function CollectionZipButton({files,order}){
+  const [busy,setBusy]=useState(false);
+  const list=[];
+  [["collectionProof","Phone-Collection-Proof"],["jomAuroEMandate","Jom-Auto-EMandate"]].forEach(([k,lab])=>{
+    const v=files?.[k];if(!v)return;
+    (Array.isArray(v)?v:[v]).forEach((f,i,arr)=>{if(f&&f.url)list.push({url:f.url,name:`${lab}${arr.length>1?"-"+(i+1):""}-${f.name||"file"}`});});
+  });
+  if(!list.length)return null;
+  const go=async()=>{
+    setBusy(true);
+    try{
+      const JSZip=(await import("jszip")).default;
+      const zip=new JSZip();
+      const used=new Set();
+      for(const it of list){
+        const r=await fetch(it.url);if(!r.ok)throw new Error("download failed");
+        let n=it.name.replace(/[\\/:*?"<>|]+/g,"_");while(used.has(n))n="_"+n;used.add(n);
+        zip.file(n,await r.blob());
+      }
+      const blob=await zip.generateAsync({type:"blob"});
+      const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+      a.download=`${String(order.customerName||order.invoiceNo||"order").replace(/[\\/:*?"<>|\s]+/g,"_")}_Collection-Proofs.zip`;
+      document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+    }catch(e){alert("Could not build the ZIP. Please try again.");}
+    setBusy(false);
+  };
+  return<button type="button" onClick={go} disabled={busy} style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:10.5,fontWeight:700,color:"#fff",background:C.navy,border:"none",borderRadius:5,padding:"4px 10px",cursor:busy?"wait":"pointer",marginTop:4,marginRight:4}}>{Ic.download} {busy?"Preparing ZIP…":"Download all (ZIP): Phone Collection Proofs + Jom Auto"}</button>;
+}
 const needsFilesFor=(order,stepDef)=>stepDef?.step===8&&order?.merchant==="Chailease"?[...(stepDef.needsFiles||[]),...CHAILEASE_EXTRA_FILES]:stepDef?.needsFiles;
 const FILE_LABELS={...STEPS.reduce((m,s)=>{(s.needsFiles||[]).forEach(f=>{m[f.key]=f.label;});return m;},{}),...Object.fromEntries(CHAILEASE_EXTRA_FILES.map(f=>[f.key,f.label])),cancellationForm:"Cancellation Form"};
 
@@ -1161,6 +1190,7 @@ function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,ema
     {hist.issueItems?.length>0&&<div style={{marginBottom:2,color:C.textMid,fontSize:10}}>Issues: {hist.issueItems.join(" · ")}</div>}
     {hist.checklistItems&&<div style={{fontSize:10,color:C.textMid}}>{hist.checklistItems.filter(x=>x.checked).length}/{hist.checklistItems.length} checklist items</div>}
     {hist.agreementConsignmentNo&&<div style={{marginTop:2,color:C.navy,fontWeight:600,fontSize:11}}>Consignment Note No.: {hist.agreementConsignmentNo}</div>}
+    {isSophiaViewerTL&&order.merchant==="Chailease"&&hist.files&&(hist.files.collectionProof||hist.files.jomAuroEMandate)&&<div><CollectionZipButton files={hist.files} order={order}/></div>}
     {hist.files&&Object.entries(hist.files).filter(([k])=>isAdmin||k!=="claimToPurchaser").filter(([k])=>!(k==="invoice"&&hist.invoiceSnapshot&&(histIdx!==latestInvoiceHistoryIdx(order)||(!isAdmin&&order.invoiceGen&&order.invoiceGen.status!=="agreed")))).flatMap(([k,f])=>f?(Array.isArray(f)?f.map((ff,i)=>[k,ff]):[[k,f]]):[]).map(([k,f],i)=>f&&<a key={k+i} href={f.url||f.data} target={f.url?"_blank":undefined} rel={f.url?"noopener noreferrer":undefined} download={f.url?undefined:f.name} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:10,color:C.blue,textDecoration:"none",background:"#EEF1F7",padding:"2px 7px",borderRadius:4,fontWeight:600,marginRight:4,marginTop:2}}>{Ic.download} {FILE_LABELS[k]?`${FILE_LABELS[k]}: `:""}{f.name}</a>)}
     {hist.invoiceSnapshot&&!isAdmin&&order.invoiceGen&&histIdx===latestInvoiceHistoryIdx(order)&&<div style={{marginTop:4}}><button onClick={()=>setInvoiceCheckOpen(true)} style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:11,fontWeight:700,padding:"6px 12px",borderRadius:8,cursor:"pointer",fontFamily:"inherit",border:"none",background:order.invoiceGen.status==="agreed"?"#15803D":order.invoiceGen.status==="reported"?"#DC2626":C.navy,color:"#fff"}}>{order.invoiceGen.status==="agreed"?"View / download invoice":order.invoiceGen.status==="reported"?"Mistake reported — view invoice":"Check invoice before download"}</button></div>}
     {s.step===1&&order.orderType==="cash"&&order.depositPaymentDate&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>Deposit Payment Date: {fDate(order.depositPaymentDate)}{order.depositPaymentMethod?` · ${order.depositPaymentMethod}`:""}{order.deposit?` · ${fRM(order.deposit)}`:""}</div>}

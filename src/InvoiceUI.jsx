@@ -384,12 +384,13 @@ async function loadWork() {
     return {
       fresh: a.filter(x => x.step === 1 && !(x.amendmentRequestedDate && !x.amendmentRespondedDate)).length,
       amend: a.filter(x => x.step === 6).length,
+      pending: a.filter(x => x.step === 7).length,
     };
   };
   const j = cnt(jcl), c = cnt(ch);
-  return { jclNew: j.fresh, jclAmend: j.amend, chNew: c.fresh, chAmend: c.amend, portal: portal.length };
+  return { jclNew: j.fresh, jclAmend: j.amend, chNew: c.fresh, chAmend: c.amend, chPending: c.pending, portal: portal.length };
 }
-const workTotal = w => (w ? w.jclNew + w.jclAmend + w.chNew + w.chAmend + w.portal : 0);
+const workTotal = w => (w ? w.jclNew + w.jclAmend + w.chNew + w.chAmend + w.chPending + w.portal : 0);
 export const DAILY_REPORT_KEY = "emax_v5_sophia_dailyreport_done";
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 /** The task refreshes every day: only today's report is listed (nothing carries over). */
@@ -578,7 +579,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
       <TdKpi label="Purchase Orders" value={po} sub="quotes waiting" />
       <TdKpi label="RTO invoices to open" value={rto} sub="paid, invoice not opened" />
       <TdKpi label="Daily Payments" value={dpTotal} sub="need attention" />
-      <TdKpi label="Applications" value={work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend : 0} sub="JCL & Chailease: new / device amendment" />
+      <TdKpi label="Applications" value={work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending : 0} sub="JCL & Chailease: new / device amendment" />
       <TdKpi label="Order page" value={work ? work.portal : 0} sub="Chailease portal submission" />
     </div>
     <div className="td-cols">
@@ -594,10 +595,11 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
             {toPost.map(o => <TdRow key={o.id} n={++i} title="Check & post invoice" sub={`${o.branch} · ${o.billingData?.customerFullName || o.customerName} · ${o.phoneModel || ""}`} onOpen={() => onOpenOrder(o.id)} />)}
             {wsDue && <TdRow n={++i} title="Upload AutoCount “Inventory Physical Worksheet” export" sub={prods?.uploadedAt ? `Used for invoice descriptions · last uploaded ${new Date(prods.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "Used for invoice descriptions · not uploaded yet"} onOpen={() => setWsOpen(true)} />}
             {openBills.map(t => <TdRow key={t.id} n={++i} title="Open bill in EMAX AutoCount" sub={`${t.customer} · ${t.branch} · ${t.invoiceNo}`} note={t.note} onOpen={() => onOpenOrder(t.orderId)} onDone={() => fin(t.id)} />)}</>; })()}</>}
-        {work && (work.jclNew + work.jclAmend + work.chNew + work.chAmend) > 0 && <><TdSec>APPLICATIONS</TdSec>
+        {work && (work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending) > 0 && <><TdSec>APPLICATIONS</TdSec>
           {work.jclNew > 0 && <TdRow n={work.jclNew} title="JCL — new application" sub="Review and submit to JCL" onOpen={() => extras.onGo?.("jclApplications")} />}
           {work.jclAmend > 0 && <TdRow n={work.jclAmend} title="JCL — device amendment" sub="Resubmit to JCL after the branch changed the device" onOpen={() => extras.onGo?.("jclApplications")} />}
           {work.chNew > 0 && <TdRow n={work.chNew} title="Chailease — new application" sub="Review and submit to Chailease" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
+          {work.chPending > 0 && <TdRow n={work.chPending} title="Chailease — pending customer submission" sub="Waiting for the customer to submit — tick it once submitted" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
           {work.chAmend > 0 && <TdRow n={work.chAmend} title="Chailease — device amendment" sub="Resubmit to Chailease after the branch changed the device" onOpen={() => extras.onGo?.("chaileaseApplications")} />}</>}
         {work && work.portal > 0 && <><TdSec>ORDER PAGE</TdSec><TdRow n={work.portal} title="Chailease portal submission" sub="Upload the customer's collection proof to the Chailease portal" onOpen={() => { try { sessionStorage.setItem("orderView", "list"); sessionStorage.setItem("orderFilter", "chaileasePortal"); } catch { /* */ } extras.onGo?.("orders"); }} /></>}
         {po > 0 && <><TdSec>PURCHASE ORDER</TdSec><TdRow n={po} title="Submitted quotes waiting" sub="Purchase Order page" onOpen={() => extras.onGo?.("purchaseOrder")} /></>}
