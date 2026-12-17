@@ -833,6 +833,14 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
       history:[...(app.history||[]),{step:2,date:nowDate(),time:nowTime(),note:`Resubmitted to Chailease after device amendment: ${previousDeviceName||"—"} → ${newDeviceName}, RM${(previousFinancePrice||0).toFixed(2)} → RM${newFinancePrice.toFixed(2)}`}]});
     setSaving(false);
   };
+  // Sophia only: take an Approved application back to Pending Customer Submission.
+  const backToPending=async()=>{
+    if(!window.confirm("Move this application back to Pending Customer Submission?"+(app.linkedOrderId?"\n\nIts order on the Order page stays as it is (no second order is created if you approve it again).":"")))return;
+    setSaving(true);
+    await onSaved({...app,step:7,approvedDate:null,approvedRemark:null,
+      history:[...(app.history||[]),{step:7,date:nowDate(),time:nowTime(),note:"Moved back to Pending Customer Submission"}]});
+    setSaving(false);
+  };
   const requestFollowUp=async()=>{
     if(!followUpRemark.trim()){alert("Remark required.");return;}
     setSaving(true);
@@ -951,6 +959,7 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
 
   if(app.step===4)return<ActionBox title="Approved by Chailease">
     <div style={{fontSize:12,color:"#15803D",fontWeight:600}}>Approved {fDate(app.approvedDate)}{app.linkedOrderId?" — order created on Order page":""}{app.approvedRemark?` — ${app.approvedRemark}`:""}</div>
+    {isSophia&&<div style={{marginTop:10}}><GBtn onClick={backToPending} disabled={saving} style={{fontSize:12,color:"#0E7490",borderColor:"#A5E4EF"}}>{saving?"Saving…":"Back to Pending Customer Submission"}</GBtn></div>}
   </ActionBox>;
   if(app.step===5)return<ActionBox title="Rejected by Chailease">
     <div style={{fontSize:12,color:"#DC2626",fontWeight:600}}>Rejected {fDate(app.rejectedDate)} — {app.rejectedRemark}</div>
@@ -1472,6 +1481,7 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
   // Request) like any normal order, so the rest of the existing pipeline
   // (stock, delivery, billing…) still applies from there.
   const createOrderFromApp=async(app)=>{
+    if(app.linkedOrderId)return app.linkedOrderId; // already has its order (e.g. moved back to Pending Customer Submission and re-approved) — never create a second one
     const id=Date.now().toString();
     // A device-amendment clone keeps the SAME agreement number as the
     // original — the merchant amendment doesn't issue a new one, only the
