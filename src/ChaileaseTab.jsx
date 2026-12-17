@@ -492,7 +492,12 @@ function TimelineSegment({steps,hist,curStep,isFinalSegment,stepDocs}){
 const APP_COLS="minmax(260px,3fr) minmax(190px,2fr) 120px 100px 170px 100px";
 const APP_COLS_SEL="28px "+APP_COLS;
 const appSingle={whiteSpace:"normal",overflowWrap:"anywhere"};
-function ApplicationsTable({apps,branchMeta,onOpen,selectable=false,sel,onToggle,onToggleAll}){
+function IcCopy({text}){
+  const [ok,setOk]=useState(false);
+  if(!text)return null;
+  return<button type="button" title="Copy IC number" onClick={e=>{e.stopPropagation();navigator.clipboard?.writeText(String(text)).catch(()=>{});setOk(true);setTimeout(()=>setOk(false),1500);}} style={{background:"none",border:"none",cursor:"pointer",padding:"0 2px",marginLeft:2,verticalAlign:"middle",display:"inline-flex",color:ok?"#15803D":C.textLight}}>{ok?Ic.check:Ic.copy}</button>;
+}
+function ApplicationsTable({apps,branchMeta,onOpen,selectable=false,sel,onToggle,onToggleAll,canCopyIC=false}){
   const cols=selectable?APP_COLS_SEL:APP_COLS;
   const allOn=selectable&&apps.length>0&&apps.every(a=>sel?.has(a.id));
   const waitColor=d=>d===null?C.textLight:d>=7?"#DC2626":d>=3?"#B45309":C.textMid;
@@ -507,7 +512,7 @@ function ApplicationsTable({apps,branchMeta,onOpen,selectable=false,sel,onToggle
         {selectable&&<div onClick={e=>e.stopPropagation()}><input type="checkbox" checked={!!sel?.has(a.id)} onChange={()=>onToggle(a.id)}/></div>}
         <div style={{minWidth:0}}>
           <div style={{fontWeight:700,fontSize:12,color:C.text,...appSingle}}>{a.customerName}</div>
-          <div style={{fontSize:10,color:C.textLight,...appSingle}}>IC {a.customerIC||"—"} · {a.customerHP||"—"} · {branchMeta[a.branch]?.name||a.branch} · {a.salesAgentName||a.salesAgentId||"—"}</div>
+          <div style={{fontSize:10,color:C.textLight,...appSingle}}>IC {a.customerIC||"—"}{canCopyIC&&<IcCopy text={a.customerIC}/>} · {a.customerHP||"—"} · {branchMeta[a.branch]?.name||a.branch} · {a.salesAgentName||a.salesAgentId||"—"}</div>
         </div>
         <div style={{fontWeight:600,fontSize:12,color:C.text,...appSingle}}>{a.phoneModel||"—"}</div>
         <div style={{fontSize:12,fontWeight:700,color:C.textMid,paddingRight:16}}>{fRM(a.financePrice)}</div>
@@ -1745,7 +1750,7 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
       </div>}
       {visible.length===0
         ?<div style={{padding:"30px 16px",textAlign:"center",color:C.textLight,fontSize:12}}>No applications found.</div>
-        :<ApplicationsTable apps={visible} branchMeta={branchMeta} onOpen={id=>{setView("detail");setSelectedId(id);}} selectable={isSophiaMe} sel={bulkSel} onToggle={id=>setBulkSel(p=>{const n=new Set(p);n.has(id)?n.delete(id):n.add(id);return n;})} onToggleAll={on=>setBulkSel(on?new Set(visible.map(a=>a.id)):new Set())}/>}
+        :<ApplicationsTable apps={visible} branchMeta={branchMeta} onOpen={id=>{setView("detail");setSelectedId(id);}} selectable={isSophiaMe} canCopyIC={isSophiaMe} sel={bulkSel} onToggle={id=>setBulkSel(p=>{const n=new Set(p);n.has(id)?n.delete(id):n.add(id);return n;})} onToggleAll={on=>setBulkSel(on?new Set(visible.map(a=>a.id)):new Set())}/>}
     </div>
 
     {canBulkDownloadDelete&&(()=>{
