@@ -3,7 +3,7 @@ import {listOrders,getCachedOrders,getOrderHistory,getHistoryForOrders,getOrder,
 import {supabase,loadData,saveData} from "./storage/index.js";
 import {resolveEditorRole} from "./auth/orderRoles.js";
 import * as XLSX from "xlsx";
-import {InvoiceSplit,BranchInvoiceCheck,InvoiceSettingsButton,isInvoiceOrder,latestInvoiceHistoryIdx,CopyBtn} from "./InvoiceUI.jsx";
+import {InvoiceSplit,BranchInvoiceCheck,InvoiceEditOverlay,InvoiceSettingsButton,isInvoiceOrder,latestInvoiceHistoryIdx,CopyBtn} from "./InvoiceUI.jsx";
 
 const BRANCH_ORDER=["KM","T1","TW2","TW1","LD","KB","T5","ITCC","TENOM","HQ"];
 // SDK (EC SDK) is a pickup-only location — it's not a real branch (no targets,
@@ -1040,6 +1040,7 @@ function TrackingNumberEditor({order,onUpdate,canEdit}){
 
 function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,email}){
   const [invoiceCheckOpen,setInvoiceCheckOpen]=useState(false);
+  const [invoiceEditOpen,setInvoiceEditOpen]=useState(false);
   const cur=order.step;
   const isReady=order.stockStatus==="ready";
   const visSteps=getVisibleSteps(order);
@@ -1192,11 +1193,13 @@ function Timeline({order,isAdmin,canManageTracking,onUpdate,orderPermissions,ema
     {hist.agreementConsignmentNo&&<div style={{marginTop:2,color:C.navy,fontWeight:600,fontSize:11}}>Consignment Note No.: {hist.agreementConsignmentNo}</div>}
     {isSophiaViewerTL&&order.merchant==="Chailease"&&hist.files&&(hist.files.collectionProof||hist.files.jomAuroEMandate)&&<div><CollectionZipButton files={hist.files} order={order}/></div>}
     {hist.files&&Object.entries(hist.files).filter(([k])=>isAdmin||k!=="claimToPurchaser").filter(([k])=>!(k==="invoice"&&hist.invoiceSnapshot&&(histIdx!==latestInvoiceHistoryIdx(order)||(!isAdmin&&order.invoiceGen&&order.invoiceGen.status!=="agreed")))).flatMap(([k,f])=>f?(Array.isArray(f)?f.map((ff,i)=>[k,ff]):[[k,f]]):[]).map(([k,f],i)=>f&&<a key={k+i} href={f.url||f.data} target={f.url?"_blank":undefined} rel={f.url?"noopener noreferrer":undefined} download={f.url?undefined:f.name} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:10,color:C.blue,textDecoration:"none",background:"#EEF1F7",padding:"2px 7px",borderRadius:4,fontWeight:600,marginRight:4,marginTop:2}}>{Ic.download} {FILE_LABELS[k]?`${FILE_LABELS[k]}: `:""}{f.name}</a>)}
+    {isSophiaViewerTL&&hist.invoiceNo&&order.billingData&&histIdx===(order.history||[]).map(x=>!!x.invoiceNo).lastIndexOf(true)&&<div style={{marginTop:4}}><button onClick={()=>setInvoiceEditOpen(true)} style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:10.5,fontWeight:700,color:"#fff",background:C.navy,border:"none",borderRadius:5,padding:"4px 10px",cursor:"pointer"}}>Edit invoice</button></div>}
     {hist.invoiceSnapshot&&!isAdmin&&order.invoiceGen&&histIdx===latestInvoiceHistoryIdx(order)&&<div style={{marginTop:4}}><button onClick={()=>setInvoiceCheckOpen(true)} style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:11,fontWeight:700,padding:"6px 12px",borderRadius:8,cursor:"pointer",fontFamily:"inherit",border:"none",background:order.invoiceGen.status==="agreed"?"#15803D":order.invoiceGen.status==="reported"?"#DC2626":C.navy,color:"#fff"}}>{order.invoiceGen.status==="agreed"?"View / download invoice":order.invoiceGen.status==="reported"?"Mistake reported — view invoice":"Check invoice before download"}</button></div>}
     {s.step===1&&order.orderType==="cash"&&order.depositPaymentDate&&<div style={{marginBottom:2,color:C.navy,fontWeight:600}}>Deposit Payment Date: {fDate(order.depositPaymentDate)}{order.depositPaymentMethod?` · ${order.depositPaymentMethod}`:""}{order.deposit?` · ${fRM(order.deposit)}`:""}</div>}
     {s.step===1&&order.orderType==="cash"&&order.depositSlip&&<a href={order.depositSlip.url||order.depositSlip.data} target={order.depositSlip.url?"_blank":undefined} rel={order.depositSlip.url?"noopener noreferrer":undefined} download={order.depositSlip.url?undefined:order.depositSlip.name} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:10,color:C.blue,textDecoration:"none",background:"#EEF1F7",padding:"2px 7px",borderRadius:4,fontWeight:600,marginRight:4,marginTop:2}}>{Ic.download} Deposit Payment Slip — {order.depositSlip.name}</a>}
   </div>;
   return<div>
+    {invoiceEditOpen&&<InvoiceEditOverlay order={order} onUpdate={onUpdate} onClose={()=>setInvoiceEditOpen(false)}/>}
     {invoiceCheckOpen&&<BranchInvoiceCheck order={order} email={email} onUpdate={onUpdate} onClose={()=>setInvoiceCheckOpen(false)}/>}
     {visSteps.map((s,i)=>{
     const isAutoReady=isReady&&s.step===2;
@@ -3677,6 +3680,21 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
         // at right now. Patch it here directly so the KPI card the person
         // is staring at updates in the same beat as the detail page does.
         setOrders(p=>p.map(x=>x.id===id?{...x,step:correctStep}:x));
+      }
+    }
+    // Invoice self-heal: a posted invoice is recorded in the history (written first). If the order header save that goes with it
+    // was ever lost, the header ends up Billed but without its invoice number / posted marker — so the Invoice No column stays
+    // empty. Rebuild both from the history and save them back.
+    {
+      const lastInv=[...(hist||[])].reverse().find(h=>h.invoiceNo);
+      const lastSnap=[...(hist||[])].reverse().find(h=>h.invoiceSnapshot);
+      const fix={};
+      if(lastInv&&!repairedHeader.invoiceNo)fix.invoiceNo=lastInv.invoiceNo;
+      if(lastSnap&&!repairedHeader.invoiceGen)fix.invoiceGen={version:lastSnap.invoiceSnapshot.version||1,status:"pending",postedAt:`${lastSnap.date||""}T${lastSnap.time||"00:00"}`,postedBy:"sophiawsc9395@gmail.com"};
+      if(Object.keys(fix).length){
+        const healed={...repairedHeader,...fix};
+        const r=await reconcile([repairedHeader],[healed]);
+        if(r.ok){repairedHeader=healed;setOrders(p=>p.map(x=>x.id===id?{...x,...fix}:x));}
       }
     }
     const signed=await signOrderFiles({...repairedHeader,history:hist});

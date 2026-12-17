@@ -36,7 +36,8 @@ function useWide(px = 1100) {
 /** Orders that show Sophia's invoice split view. */
 export function isInvoiceOrder(o) {
   if (!o || o.cancelled) return false;
-  return !!o.invoiceGen || (o.step === 6 && !!o.billingData);
+  // A posted invoice is recognised by its saved snapshot too, so the split view still shows if the header flag is ever missing.
+  return !!o.invoiceGen || (o.step === 6 && !!o.billingData) || (!!o.billingData && !!latestSnapshot(o));
 }
 export function latestSnapshot(order) {
   const h = (order?.history || []).filter(x => x.invoiceSnapshot);
@@ -128,8 +129,8 @@ function EditDetailsModal({ order, onSave, onClose }) {
 /* ───────────── Sophia: split view ───────────── */
 export function InvoiceSplit({ order, onUpdate, children }) {
   const wide = useWide();
-  const g = order.invoiceGen;
   const snap = latestSnapshot(order);
+  const g = order.invoiceGen || (snap ? { version: snap.version || 1, status: "pending" } : null);
   const [products, setProducts] = useState(null);
   const [settings, setSettings] = useState(null);
   const [live, setLive] = useState(null);
@@ -143,7 +144,7 @@ export function InvoiceSplit({ order, onUpdate, children }) {
   useEffect(() => { reload(); window.addEventListener(INVOICE_CHANGED_EVENT, reload); return () => window.removeEventListener(INVOICE_CHANGED_EVENT, reload); }, [reload]);
 
   const yyMM = yyMMOf(order.billingData?.billingDate);
-  const autoNo = g ? order.invoiceNo : invoiceNoFor(yyMM, parseInt(settings?.numbering?.[yyMM], 10) || 1);
+  const autoNo = (g || order.invoiceNo) ? order.invoiceNo : invoiceNoFor(yyMM, parseInt(settings?.numbering?.[yyMM], 10) || 1);
   // Sophia can type a different invoice number before posting (or when posting a corrected version).
   const [customNo, setCustomNo] = useState("");
   const [editingNo, setEditingNo] = useState(false);
@@ -178,7 +179,7 @@ export function InvoiceSplit({ order, onUpdate, children }) {
           const st = await loadInvoiceSettings(); const nxt = parseInt(st.numbering?.[yyMM], 10) || 1, n = parseInt(m[2], 10);
           if (n >= nxt) { st.numbering = { ...(st.numbering || {}), [yyMM]: n + 1 }; await saveInvoiceSettings(st); }
         }
-      } else if (!posted) { alloc = await allocateInvoiceNumber(yyMM); invNo = alloc.invoiceNo; }
+      } else if (!posted && !order.invoiceNo) { alloc = await allocateInvoiceNumber(yyMM); invNo = alloc.invoiceNo; }
       const inv = withInvoiceNo(live, invNo);
       const file = await pdfFileFor(inv.ops, invNo);
       const ref = await uploadOrderFile(order.id, file, file.name);
@@ -256,6 +257,19 @@ export function InvoiceSplit({ order, onUpdate, children }) {
 }
 
 /* ───────────── Branch: check before download ───────────── */
+/** Sophia: opens the invoice editor (Edit number / Edit invoice details / Post corrected) over the order page. */
+export function InvoiceEditOverlay({ order, onUpdate, onClose }) {
+  return <div style={{ position: "fixed", inset: 0, background: "rgba(10,22,40,.55)", zIndex: 350, overflowY: "auto", padding: 16 }}>
+    <div style={{ maxWidth: 560, margin: "0 auto", background: "#fff", borderRadius: 14, padding: 14 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+        <div style={{ fontWeight: 800, color: C.navy, fontSize: 15 }}>Edit posted invoice</div>
+        <button onClick={onClose} style={{ ...ghost, padding: "5px 12px" }}>Close</button>
+      </div>
+      <InvoiceSplit order={order} onUpdate={onUpdate}>{null}</InvoiceSplit>
+    </div>
+  </div>;
+}
+
 export function BranchInvoiceCheck({ order, email, onUpdate, onClose }) {
   const g = order.invoiceGen;
   const snap = latestSnapshot(order);
