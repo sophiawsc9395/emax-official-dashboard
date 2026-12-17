@@ -1426,18 +1426,6 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
   // touches step 4 (Approved) apps still sitting at the OLD fee, so
   // running it twice (or on a mixed batch) is harmless — anything
   // already at RM108 is simply skipped.
-  // One-time (Sophia only): every application currently "Submitted to Chailease" goes to "Pending Customer Submission".
-  const moveSubmittedToPending=async()=>{
-    const latest=(await loadData(CHAILEASE_KEY))||apps;
-    const targets=latest.filter(a=>a.step===2);
-    if(!targets.length){alert("No applications are at Submitted to Chailease.");return;}
-    if(!window.confirm(`Move ${targets.length} application(s) from "Submitted to Chailease" to "Pending Customer Submission"?`))return;
-    const next=latest.map(a=>a.step===2?{...a,step:7,history:[...(a.history||[]),{step:7,date:nowDate(),time:nowTime(),note:"Moved to Pending Customer Submission"}]}:a);
-    setApps(next);
-    const result=await saveData(CHAILEASE_KEY,next);
-    if(!result.ok){setApps(latest);alert("This didn't save — please check your connection and try again.");return;}
-    alert(`Done — ${targets.length} application(s) moved.`);
-  };
   const bulkFixAgreementFee=async(feeApps)=>{
     if(!feeApps.length)return;
     if(!window.confirm(`Update ${feeApps.length} previously approved Chailease application(s) — and their linked orders — from RM100 to RM108 agreement fee?`))return;
@@ -1617,10 +1605,6 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
 
     {needsAmendment.length>0&&<AlertPanel title="Amendment Needed From You" color="#B91C1C" orderHeader="Customer" items={needsAmendment.map(a=>({key:a.id,title:a.customerName,sub:`${a.phoneModel} · ${branchMeta[a.branch]?.name||a.branch}`,detail:a.amendmentRemark,onClick:()=>{setView("detail");setSelectedId(a.id);}}))}/>}
 
-    {(email||"").toLowerCase()==="sophiawsc9395@gmail.com"&&(stepCounts[2]||0)>0&&<div style={{...card,borderLeft:"3px solid #0E7490",padding:"12px 14px",marginBottom:14,display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
-      <div style={{fontSize:12,color:C.textMid}}><strong style={{color:C.navy}}>{stepCounts[2]}</strong> application{stepCounts[2]>1?"s are":" is"} at Submitted to Chailease.</div>
-      <GBtn onClick={moveSubmittedToPending} style={{fontSize:11,padding:"6px 12px"}}>Move all to Pending Customer Submission</GBtn>
-    </div>}
     {canEditDelete&&needsFeeFix.length>0&&<div style={{...card,borderLeft:"3px solid #B45309",padding:"12px 14px",marginBottom:14,display:"flex",alignItems:"center",justifyContent:"space-between",gap:10,flexWrap:"wrap"}}>
       <div style={{fontSize:12,color:C.textMid}}><strong style={{color:C.navy}}>{needsFeeFix.length}</strong> approved application{needsFeeFix.length>1?"s are":" is"} still on the old RM100 agreement fee — update to RM108?</div>
       <GBtn onClick={()=>bulkFixAgreementFee(needsFeeFix)} style={{fontSize:11,padding:"6px 12px"}}>Update to RM108</GBtn>
