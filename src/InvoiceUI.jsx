@@ -570,6 +570,23 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
     setTodos(t); setReportDone(d); setOrders(o); setProds(pr);
     loadWork().then(setWork).catch(() => {});
   }, []);
+  // Keep each open-bill task showing the order's CURRENT invoice number (it changes when Sophia corrects/renumbers an invoice).
+  const syncedKey = useRef("");
+  useEffect(() => {
+    const open = (todos || []).filter(t => t.status === "todo");
+    const key = open.map(t => t.id + t.invoiceNo).join("|");
+    if (!open.length || key === syncedKey.current) return;
+    syncedKey.current = key;
+    let dead = false;
+    (async () => {
+      const fixes = {};
+      await Promise.all(open.map(async t => { try { const o = await getOrder(t.orderId); if (o?.invoiceNo && o.invoiceNo !== t.invoiceNo) fixes[t.id] = o.invoiceNo; } catch {} }));
+      if (dead || !Object.keys(fixes).length) return;
+      setTodos(l => (l || []).map(t => fixes[t.id] ? { ...t, invoiceNo: fixes[t.id] } : t));
+      mutateSophiaTodos(list => list.map(t => fixes[t.id] ? { ...t, invoiceNo: fixes[t.id] } : t)).catch(() => {});
+    })();
+    return () => { dead = true; };
+  }, [todos]);
   const [, setTick] = useState(0);
   // Live page: refreshes the moment an order / to-do changes anywhere (like the Purchase Order page),
   // and rolls over at midnight so "today" items reset by themselves.
