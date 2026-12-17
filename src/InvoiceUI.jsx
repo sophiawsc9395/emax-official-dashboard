@@ -147,7 +147,6 @@ export function InvoiceSplit({ order, onUpdate, children }) {
   const autoNo = (g || order.invoiceNo) ? order.invoiceNo : invoiceNoFor(yyMM, parseInt(settings?.numbering?.[yyMM], 10) || 1);
   // Sophia can type a different invoice number before posting (or when posting a corrected version).
   const [customNo, setCustomNo] = useState("");
-  const [editingNo, setEditingNo] = useState(false);
   const peekNo = customNo.trim() || autoNo;
   const depKey = JSON.stringify([order.billingData, order.agreementNumber, order.stampingFee, order.deposit, order.monthlyInstallment, order.financePrice, order.merchant, order.orderType, order.customerName, peekNo, products?.uploadedAt]);
   useEffect(() => {
@@ -215,16 +214,17 @@ export function InvoiceSplit({ order, onUpdate, children }) {
     : <span style={chip("#FEF3C7", "#92400E")}>Waiting for branch to check</span>;
 
   const left = <div style={{ ...(wide ? { flex: "0 0 46%", position: "sticky", top: 8, maxHeight: "calc(100vh - 16px)", overflowY: "auto" } : { flex: "1 1 100%" }), background: "#E9ECF2", borderRadius: 12, padding: 10, boxSizing: "border-box", minWidth: 0 }}>
-    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
-      {editingNo
-        ? <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-          <input autoFocus value={customNo} placeholder={autoNo} onChange={e => setCustomNo(e.target.value)} onKeyDown={e => { if (e.key === "Enter") setEditingNo(false); }} style={{ width: 170, padding: "5px 8px", fontSize: 12.5, fontWeight: 700, border: `1px solid ${C.border}`, borderRadius: 6, color: C.navy }} />
-          <button style={{ ...ghost, padding: "5px 9px", fontSize: 11 }} onClick={() => setEditingNo(false)}>OK</button>
-          {customNo && <button style={{ ...ghost, padding: "5px 9px", fontSize: 11 }} onClick={() => { setCustomNo(""); setEditingNo(false); }}>Reset</button>}
-        </span>
-        : <><span style={{ fontWeight: 800, fontSize: 13, color: C.navy }}>Invoice {peekNo || ""}{g ? ` · v${g.version}` : ""}</span>
-          <button onClick={() => setEditingNo(true)} title="Change the invoice number" style={{ ...ghost, padding: "3px 9px", fontSize: 11 }}>Edit number</button></>}{statusChip}
-      {customNo.trim() && customNo.trim() !== autoNo && <span style={{ fontSize: 11, color: C.amber, fontWeight: 600 }}>custom number</span>}
+    <div style={{ background: "#fff", border: `1px solid ${customNo.trim() && customNo.trim() !== autoNo ? C.amber : C.border}`, borderRadius: 10, padding: "8px 10px", marginBottom: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", marginBottom: 5 }}>
+        <span style={{ fontSize: 10.5, fontWeight: 800, color: C.textMid, letterSpacing: .5 }}>INVOICE NUMBER{g ? ` · v${g.version}` : ""}</span>{statusChip}
+      </div>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+        <input value={customNo || autoNo || ""} onChange={e => setCustomNo(e.target.value)} spellCheck={false} title="Change the invoice number if needed" style={{ flex: "1 1 180px", minWidth: 0, padding: "7px 10px", fontSize: 15, fontWeight: 800, border: `1px solid ${C.border}`, borderRadius: 7, color: C.navy, background: "#F8FAFC" }} />
+        {customNo.trim() && customNo.trim() !== autoNo && <button style={{ ...ghost, padding: "6px 10px", fontSize: 11 }} onClick={() => setCustomNo("")}>Reset</button>}
+      </div>
+      <div style={{ fontSize: 10.5, marginTop: 4, color: customNo.trim() && customNo.trim() !== autoNo ? C.amber : C.textMid, fontWeight: customNo.trim() && customNo.trim() !== autoNo ? 700 : 400 }}>
+        {customNo.trim() && customNo.trim() !== autoNo ? `Custom number — the invoice will be posted as ${customNo.trim()}` : posted ? "Edit the number, then post the corrected invoice to apply it." : "This is the next number. Edit it here if needed before you post."}
+      </div>
     </div>
     {g?.status === "reported" && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#7F1D1D" }}>
       <b>{g.reportBy} · {g.reportAt ? new Date(g.reportAt).toLocaleString("en-GB") : ""}</b><br />{g.reportRemark}
