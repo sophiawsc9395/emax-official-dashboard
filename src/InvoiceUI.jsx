@@ -419,13 +419,14 @@ async function loadWork() {
     return {
       fresh: a.filter(x => x.step === 1 && !(x.amendmentRequestedDate && !x.amendmentRespondedDate)).length,
       amend: a.filter(x => x.step === 6).length,
+      hq: a.filter(x => x.step === 2 && x.needsHqUpload).length, // branch asked HQ to upload follow-up documents
       pending: a.filter(x => x.step === 2).length, // Chailease: cases at "Submitted to Chailease"
     };
   };
   const j = cnt(jcl), c = cnt(ch);
-  return { jclNew: j.fresh, jclAmend: j.amend, chNew: c.fresh, chAmend: c.amend, chPending: c.pending, portal: portal.length };
+  return { jclNew: j.fresh, jclAmend: j.amend, chNew: c.fresh, chAmend: c.amend, chPending: c.pending, chHq: c.hq, portal: portal.length };
 }
-const workTotal = w => (w ? w.jclNew + w.jclAmend + w.chNew + w.chAmend + w.chPending + w.portal : 0);
+const workTotal = w => (w ? w.jclNew + w.jclAmend + w.chNew + w.chAmend + w.chPending + (w.chHq || 0) + w.portal : 0);
 export const DAILY_REPORT_KEY = "emax_v5_sophia_dailyreport_done";
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 /** The task refreshes every day: only today's report is listed (nothing carries over). */
@@ -617,7 +618,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
   const dpIsHigh = x => /dojo|espace/i.test(x.label || "");
   const dpHigh = dp.filter(dpIsHigh), dpLow = dp.filter(x => !dpIsHigh(x));
   const dpHighN = dpHigh.reduce((a, x) => a + x.count, 0), dpLowN = dpLow.reduce((a, x) => a + x.count, 0);
-  const appsN = work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending : 0;
+  const appsN = work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending + (work.chHq || 0) : 0;
   const portalN = work ? work.portal : 0;
   const highN = toPost.length + reported.length + appsN + portalN + dpHighN;
   const waiting = repDays.length + reported.length + toPost.length + openBills.length + (wsDue ? 1 : 0) + workTotal(work) + po + rto + dpTotal;
@@ -642,7 +643,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
       <TdKpi label="Purchase Orders" value={po} sub="quotes waiting" onClick={() => extras.onGo?.("purchaseOrder")} />
       <TdKpi label="RTO invoices to open" value={rto} sub="paid, invoice not opened" onClick={() => { try { sessionStorage.setItem("rtoView", "todo"); } catch { /* */ } extras.onGo?.("rto"); }} />
       <TdKpi label="Daily Payments" value={dpTotal} sub="need attention" onClick={() => extras.onGo?.("dailyPayment")} />
-      <TdKpi label="Applications" value={work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending : 0} sub="JCL & Chailease: new / device amendment" onClick={() => extras.onGo?.(work && work.jclNew + work.jclAmend > 0 ? "jclApplications" : "chaileaseApplications")} />
+      <TdKpi label="Applications" value={work ? work.jclNew + work.jclAmend + work.chNew + work.chAmend + work.chPending + (work.chHq || 0) : 0} sub="JCL & Chailease: new / device amendment" onClick={() => extras.onGo?.(work && work.jclNew + work.jclAmend > 0 ? "jclApplications" : "chaileaseApplications")} />
       <TdKpi label="Order page" value={work ? work.portal : 0} sub="Chailease portal submission" onClick={() => { try { sessionStorage.setItem("orderView", "list"); sessionStorage.setItem("orderFilter", "chaileasePortal"); } catch { /* */ } extras.onGo?.("orders"); }} />
     </div>
     <div className="td-cols">
@@ -658,6 +659,7 @@ export function SophiaTodoPage({ email, onOpenOrder, extras = {} }) {
           {work.jclNew > 0 && <TdRow n={work.jclNew} alert title="JCL — new application" sub="Review and submit to JCL" onOpen={() => extras.onGo?.("jclApplications")} />}
           {work.jclAmend > 0 && <TdRow n={work.jclAmend} alert title="JCL — device amendment" sub="Resubmit to JCL after the branch changed the device" onOpen={() => extras.onGo?.("jclApplications")} />}
           {work.chNew > 0 && <TdRow n={work.chNew} alert title="Chailease — new application" sub="Review and submit to Chailease" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
+          {work.chHq > 0 && <TdRow n={work.chHq} alert title="Chailease — HQ assist upload" sub="Branch needs you to upload follow-up documents to the Chailease portal, then press Mark as uploaded" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
           {work.chPending > 0 && <TdRow n={work.chPending} alert title="Chailease — submitted, waiting for result" sub="Update each case: Approved, Rejected or Follow-Up" onOpen={() => extras.onGo?.("chaileaseApplications")} />}
           {work.chAmend > 0 && <TdRow n={work.chAmend} alert title="Chailease — device amendment" sub="Resubmit to Chailease after the branch changed the device" onOpen={() => extras.onGo?.("chaileaseApplications")} />}</TdGroup>}
         {portalN > 0 && <TdGroup title="Order page"><TdRow n={portalN} alert title="Chailease portal submission" sub="Upload the customer's collection proof to the Chailease portal" onOpen={() => { try { sessionStorage.setItem("orderView", "list"); sessionStorage.setItem("orderFilter", "chaileasePortal"); } catch { /* */ } extras.onGo?.("orders"); }} /></TdGroup>}

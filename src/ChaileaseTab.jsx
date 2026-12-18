@@ -960,7 +960,6 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
     }
   };
   const reject=async()=>{
-    if(!rejectedRemark.trim()){alert("Reason required.");return;}
     setSaving(true);
     // Clear the OLD order's pending-amendment badge if this rejection is
     // for a device amendment request — the order itself was never touched
@@ -973,7 +972,7 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
       }
     }
     await onSaved({...app,step:5,rejectedDate:nowDate(),rejectedRemark,
-      history:[...(app.history||[]),{step:5,date:nowDate(),time:nowTime(),note:`Rejected by Chailease: ${rejectedRemark}`}]});
+      history:[...(app.history||[]),{step:5,date:nowDate(),time:nowTime(),note:rejectedRemark.trim()?`Rejected by Chailease: ${rejectedRemark.trim()}`:"Rejected by Chailease"}]});
     setSaving(false);setShowReject(false);
   };
 
@@ -994,7 +993,7 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
     {isSophia&&<div style={{marginTop:10}}><GBtn onClick={backToPending} disabled={saving} style={{fontSize:12,color:"#0E7490",borderColor:"#A5E4EF"}}>{saving?"Saving…":"Back to Pending Customer Submission"}</GBtn></div>}
   </ActionBox>;
   if(app.step===5)return<ActionBox title="Rejected by Chailease">
-    <div style={{fontSize:12,color:"#DC2626",fontWeight:600}}>Rejected {fDate(app.rejectedDate)} — {app.rejectedRemark}</div>
+    <div style={{fontSize:12,color:"#DC2626",fontWeight:600}}>Rejected {fDate(app.rejectedDate)}{app.rejectedRemark?` — ${app.rejectedRemark}`:""}</div>
     {isSophia&&<div style={{marginTop:10}}>
       {!showFollowUp?<GBtn onClick={()=>setShowFollowUp(true)} style={{fontSize:12,color:"#B45309",borderColor:"#FDE68A"}}>Follow-Up Required</GBtn>
       :<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:10}}>
@@ -1081,7 +1080,7 @@ function AdminActions({app,onSaved,onCreateOrder,isSophia=false}){
       </div>
     </div>}
     {showReject&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:10}}>
-      <L req>Rejection Reason</L>
+      <L>Rejection Reason (optional)</L>
       <TX rows={2} value={rejectedRemark} onChange={e=>setRejectedRemark(e.target.value)} style={{marginBottom:8}}/>
       <div style={{display:"flex",gap:8}}>
         <GBtn onClick={()=>setShowReject(false)} style={{fontSize:11,padding:"6px 12px"}}>Cancel</GBtn>
@@ -1512,10 +1511,9 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
   const bulkRejectGo=()=>{
     const el=apps.filter(a=>bulkSel.has(a.id)&&(a.step===7||a.step===2));
     if(!el.length){alert("Tick applications that are at Pending Customer Submission or Submitted to Chailease.");return;}
-    if(!bulkRemark.trim()){alert("Remark required.");return;}
-    if(!window.confirm(`Reject ${el.length} application(s) with this remark?\n\n${bulkRemark.trim()}`))return;
+    if(!window.confirm(`Reject ${el.length} application(s) ${bulkRemark.trim()?` with this remark?\n\n${bulkRemark.trim()}`:" (no remark)?"}`))return;
     const remark=bulkRemark.trim();
-    runBulk(el,a=>({...a,step:5,rejectedDate:nowDate(),rejectedRemark:remark,history:[...(a.history||[]),{step:5,date:nowDate(),time:nowTime(),note:`Rejected by Chailease: ${remark}`}]}),n=>`Done — ${n} application(s) rejected.`);
+    runBulk(el,a=>({...a,step:5,rejectedDate:nowDate(),rejectedRemark:remark,history:[...(a.history||[]),{step:5,date:nowDate(),time:nowTime(),note:remark?`Rejected by Chailease: ${remark}`:"Rejected by Chailease"}]}),n=>`Done — ${n} application(s) rejected.`);
   };
   const bulkFixAgreementFee=async(feeApps)=>{
     if(!feeApps.length)return;
@@ -1744,7 +1742,7 @@ export default function ChaileaseTab({branchMeta,isAdmin,userBranch,srList=[],em
           <GBtn onClick={()=>{setBulkSel(new Set());setBulkReject(false);setBulkRemark("");}} style={{fontSize:11,padding:"6px 12px"}}>Clear</GBtn>
         </div>
         {bulkReject&&<div style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:10}}>
-          <L req>Rejection Remark (applies to all selected)</L>
+          <L>Rejection Remark (optional, applies to all selected)</L>
           <TX rows={2} value={bulkRemark} onChange={e=>setBulkRemark(e.target.value)} style={{marginBottom:8}}/>
           <PBtn onClick={bulkRejectGo} disabled={bulkBusy} style={{fontSize:11,padding:"6px 12px",background:"#DC2626",boxShadow:"none"}}>{bulkBusy?"Saving…":"Confirm Reject"}</PBtn>
         </div>}

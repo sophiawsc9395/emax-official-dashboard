@@ -325,6 +325,7 @@ export async function buildInvoice({ order, products, invoiceNo }) {
     lines.push(["CUSTOMER NAME", customerName], ["NRIC NO", String(bd.customerIC || "").replace(/-/g, "")], ["NO. HP", String(bd.customerHP || "")], null, ["CASE ID", agreementNo], null, ["PROCESSING FEE", rm2(PROCESSING_FEE.JCL)], ["STAMPING FEE", rm2(stamping)]);
   } else if (type === "CHAILEASE") {
     lines.push({ raw: `CASE NUMBER: ${agreementNo}` }, null, { raw: `AGREEMENT FEE: RM ${CHAILEASE_AGREEMENT_FEE}` });
+    if (deposit > 0) lines.push({ raw: `DEPOSIT: ${rm2(deposit)}` });
   } else if (type === "CASH" && deposit > 0) {
     lines.push({ raw: `DEPOSIT : ${rm2(deposit)}` });
   }
@@ -347,10 +348,9 @@ export async function buildInvoice({ order, products, invoiceNo }) {
       else if (ln.raw) out.push(ln.raw);
       else out.push(ln[0] + tabs(ln[0]) + ": " + ln[1]);
     });
-    if (fin && monthly > 0) {
-      if (type === "CHAILEASE") out.push(`MONTHLY INSTALLMENT: ${rm2(monthly)}`);
-      else out.push("MONTHLY INSTALLMENT" + tabs("MONTHLY INSTALLMENT") + ": " + rm2(monthly));
-    } else if (fin) warnings.push("Monthly Installment is empty — it will not be in the AutoCount copy block.");
+    if (fin && type !== "CHAILEASE" && monthly > 0) {
+      out.push("MONTHLY INSTALLMENT" + tabs("MONTHLY INSTALLMENT") + ": " + rm2(monthly));
+    } else if (fin && type !== "CHAILEASE") warnings.push("Monthly Installment is empty — it will not be in the AutoCount copy block.");
     copy.push(...out);
   }
 
