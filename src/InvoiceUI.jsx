@@ -11,7 +11,7 @@ import { genSchedule } from "./RTOTab.jsx";
 import {
   SOPHIA_EMAIL, INVOICE_CHANGED_EVENT, SOPHIA_TODO_KEY,
   buildInvoice, withInvoiceNo, renderInvoicePdf, pdfFileFor, invoiceFileName, qrModules,
-  loadProducts, saveProducts, parseProductExcel,
+  loadProducts, saveProducts, lookupItem, parseProductExcel,
   loadInvoiceSettings, saveInvoiceSettings, allocateInvoiceNumber, releaseInvoiceNumber,
   loadSophiaTodos, mutateSophiaTodos, autoCancelStalePending, invoiceNoFor, yyMMOf, invoiceTypeOf,
 } from "./invoiceGen.js";
@@ -702,9 +702,11 @@ function OpenBillModal({ task, branchMeta, onClose, onDone }) {
           ["Email address", bd.customerEmail], ["Address", bd.customerAddress], ["Postcode", bd.customerPostCode], ["City", bd.customerCity],
           ["Date of billing", d.length === 3 ? `${d[2]}/${d[1]}/${d[0]}` : (bd.billingDate || "")],
           ["Branch", branchMeta?.[o.branch]?.name || o.branch], ["Pick up branch", o.pickUpBranch ? (branchMeta?.[o.pickUpBranch]?.name || o.pickUpBranch) : ""], ["Sales agent", o.salesAgentName || o.salesAgentId],
-          ["Item code", bd.itemCode], ["IMEI number", bd.imeiSerial], ["Description", products?.items?.[String(bd.itemCode || "").trim()] || ""],
-          ["Further description", inv.ok ? inv.copyBlock : ""], ["Price", price ? Number(price).toFixed(2) : ""],
+          ["Item code", bd.itemCode], ["IMEI number", bd.imeiSerial], ["Description", lookupItem(products?.items || {}, String(bd.itemCode || "").trim()) || ""],
         ];
+        const gl = inv.ok ? (inv.gifts || []) : [];
+        gl.forEach((g, i) => { const sfx = gl.length > 1 ? ` ${i + 1}` : ""; r.push([`Free gift item code${sfx}`, g.code], [`Free gift description${sfx}`, g.desc], [`Free gift serial no${sfx}`, g.serial]); });
+        r.push(["Further description", inv.ok ? inv.copyBlock : ""], ["Price", price ? Number(price).toFixed(2) : ""]);
         if (!dead) { setRows(r); setMerchant(o.orderType === "cash" ? "Cash" : (o.merchant || "")); }
       } catch (e) { console.error(e); if (!dead) setErr("Could not load this order. Please try again."); }
     })();

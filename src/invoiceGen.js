@@ -402,7 +402,7 @@ export async function buildInvoice({ order, products, invoiceNo }) {
   L(45.4, 750.6, 217.4, 750.6); L(410.4, 750.6, 582.5, 750.6);
   T(83.1, 764.7, 9, "Authorised Signature", { b: true }); T(462.3, 764.7, 9, "Received By", { b: true });
 
-  return { ok: true, errors, warnings, type, invoiceNo: invNoShown, ops, copyBlock: copy.join("\n"), total: price };
+  return { ok: true, errors, warnings, type, invoiceNo: invNoShown, ops, copyBlock: copy.join("\n"), total: price, gifts: gifts.map((g, i) => ({ code: g.code, desc: g.desc, serial: giftSerials[i] || "" })) };
 }
 
 /** Same invoice, different number (used when the real number is allocated at Post). */
