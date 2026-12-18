@@ -482,7 +482,7 @@ function TimelineSegment({steps,hist,curStep,isFinalSegment,stepDocs}){
           {h.note&&<div>{h.note}</div>}
         </div>)}
         {docs.length>0&&<div style={{marginTop:4,display:"flex",flexDirection:"column",gap:3}}>
-          {docs.map(d=>d.url?<a key={d.label} href={d.url} target="_blank" rel="noopener noreferrer" style={{fontSize:11,color:C.blueBright,fontWeight:600}}>📎 {d.label}: {d.doc.name}</a>:<span key={d.label} style={{fontSize:11,color:C.textLight}}>📎 {d.label}: loading…</span>)}
+          {docs.map((d,di)=>d.url?<a key={d.label+di} href={d.url} target="_blank" rel="noopener noreferrer" style={{fontSize:11,color:C.blueBright,fontWeight:600}}>📎 {d.label}: {d.doc.name}</a>:<span key={d.label+di} style={{fontSize:11,color:C.textLight}}>📎 {d.label}: loading…</span>)}
         </div>}
       </div>
     </div>;
@@ -531,7 +531,7 @@ function Timeline({app,fileUrls}){
   // — and stored under chaileaseDocuments, not as a per-step history
   // attachment) shown as a link under the Approved step, alongside its
   // note, instead of being invisible anywhere in the timeline.
-  const stepDocs={4:[{label:"Chailease Agreement Copy",doc:app.chaileaseDocuments?.agreementChaileaseCopy,url:fileUrls?.[`${app.id}_agreementChaileaseCopy`]}]};
+  const stepDocs={3:(app.followUpResponseFiles||[]).map((f,i)=>({label:`Branch uploaded${app.hqUploadRequestedDate?" (for HQ to upload)":""}`,doc:f,url:fileUrls?.[`${app.id}_followup${i}`],k:i})),4:[{label:"Chailease Agreement Copy",doc:app.chaileaseDocuments?.agreementChaileaseCopy,url:fileUrls?.[`${app.id}_agreementChaileaseCopy`]}]};
   if(!hasJclOrigin){
     // A step only counts as genuinely completed if there's an actual history
     // entry recording it happened — not just because its step number is
