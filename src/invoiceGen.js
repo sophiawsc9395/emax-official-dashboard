@@ -102,13 +102,12 @@ function wrapText(text, maxW, size, fam, bold, measure) {
 export async function parseProductExcel(arrayBuffer) {
   const XLSX = await import("xlsx");
   const wb = XLSX.read(arrayBuffer, { type: "array", dense: true });
-  const ws = wb.Sheets[wb.SheetNames[0]];
-  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, blankrows: false, defval: null });
+  const rows = wb.SheetNames.flatMap(n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, blankrows: false, defval: null }));
   const items = {};
   for (const r of rows) {
     const code = r[0];
-    if (typeof code !== "string") continue;
-    const c = code.trim();
+    if (typeof code !== "string" && typeof code !== "number") continue;
+    const c = String(code).trim();
     if (!c || !/^[A-Za-z0-9][A-Za-z0-9\-\/.+_]*$/.test(c)) continue;
     let desc = null;
     for (let i = 1; i < Math.min(r.length, 16); i++) {
@@ -118,6 +117,20 @@ export async function parseProductExcel(arrayBuffer) {
     if (!items[c]) items[c] = desc;
   }
   return items;
+}
+
+/** Finds an item code tolerant of case, spaces and dash/slash differences ("ip16 pro" = "IP16-PRO"). */
+const codeKey = c => String(c || "").toUpperCase().replace(/[\s\-_/.]+/g, "");
+export function lookupItem(items, code) {
+  if (!code) return null;
+  if (items[code]) return items[code];
+  const k = codeKey(code);
+  for (const key of Object.keys(items)) if (codeKey(key) === k) return items[key];
+  return null;
+}
+function similarCodes(items, code) {
+  const k = codeKey(code); if (k.length < 3) return [];
+  return Object.keys(items).filter(x => { const y = codeKey(x); return y.includes(k) || k.includes(y); }).slice(0, 5);
 }
 
 export async function loadProducts() {
@@ -202,21 +215,32 @@ export async function buildInvoice({ order, products, invoiceNo }) {
 
   const items = products?.items || {};
   const itemCode = String(bd.itemCode || "").trim();
-  let mainDesc = itemCode ? items[itemCode] : null;
+  let mainDesc = itemCode ? lookupItem(items, itemCode) : null;
   if (!itemCode) errors.push("Item Code is empty in the Billing Request.");
-  else if (!mainDesc) errors.push(`Item code "${itemCode}" not found in the Product List. Upload the latest Excel in Invoice Settings.`);
+  else if (!mainDesc) errors.push(`Item code "${itemCode}" not found in the Product List (${Object.keys(items).length.toLocaleString()} items, uploaded ${products?.uploadedAt ? new Date(products.uploadedAt).toLocaleDateString("en-GB") : "never"}).${similarCodes(items, itemCode).length ? " Similar codes: " + similarCodes(items, itemCode).join(", ") + "." : " No similar code either — check the code typed in the Billing Request, or that the item exists in the AutoCount export."}`);
 
   const isNA = v => /^(n\/?a|nil|none|no|-+|—|0)?$/i.test(String(v || "").trim());
   const rawGiftCode = String(bd.freeGiftItemCode || "").trim();
   const rawGiftName = String(bd.freeGiftItemName || "").trim();
   const giftCode = isNA(rawGiftCode) ? "" : rawGiftCode;
   const giftName = isNA(rawGiftName) ? "" : rawGiftName;
-  let giftDesc = null;
+  // Several free gifts can be typed in one box: "FG00396 & FG00397", "FG00396, FG00397", "FG00396 + FG00397", "FG00396 FG00397".
+  const splitMulti = v => String(v || "").split(/\s*(?:&|,|\+|;|\/|\band\b|\n)\s*/i).map(x => x.trim()).filter(Boolean);
+  const gifts = []; // [{desc, code}]
   if (giftCode) {
-    giftDesc = items[giftCode];
-    if (!giftDesc) warnings.push(`Free gift item code "${giftCode}" not found in the Product List — invoice generated WITHOUT the free gift. Add it to the Excel or fix the code, then check again.`);
+    const parts = [];
+    (lookupItem(items, giftCode) ? [giftCode] : splitMulti(giftCode)).forEach(pc => {
+      const toks = pc.split(/\s+/).filter(Boolean);
+      if (toks.length > 1 && !lookupItem(items, pc) && toks.every(t => lookupItem(items, t))) parts.push(...toks); else parts.push(pc);
+    });
+    parts.forEach(pc => {
+      const d = lookupItem(items, pc);
+      if (d) gifts.push({ desc: d, code: pc });
+      else warnings.push(`Free gift item code "${pc}" not found in the Product List — invoice generated WITHOUT this free gift. Add it to the Excel or fix the code, then check again.`);
+    });
+    if (gifts.length > 1) warnings.push(`${gifts.length} free gifts read from "${rawGiftCode}".`);
   } else if (giftName) {
-    giftDesc = giftName;
+    gifts.push({ desc: giftName, code: "" });
     warnings.push("Free gift has a name but no item code — the typed name is used on the invoice.");
   } else if (rawGiftCode || rawGiftName) {
     warnings.push(`Free gift was filled as "${rawGiftCode || rawGiftName}" — Free Gift not found, invoice generated WITHOUT a free gift.`);
@@ -235,7 +259,8 @@ export async function buildInvoice({ order, products, invoiceNo }) {
   const deposit = num(liveVal(order, bd, "deposit"));
   const monthly = num(liveVal(order, bd, "monthlyInstallment"));
   const serial = String(bd.imeiSerial || "").trim();
-  const giftSerial = giftDesc && !isNA(bd.freeGiftSerialNo) ? String(bd.freeGiftSerialNo || "").trim() : "";
+  const giftSerials = gifts.length && !isNA(bd.freeGiftSerialNo) ? splitMulti(bd.freeGiftSerialNo) : [];
+  if (gifts.length > 1 && giftSerials.length === 1 && String(bd.freeGiftSerialNo).trim() !== "") warnings.push("Several free gifts but only one Free Gift Serial No. — it is printed under the first gift.");
 
   if (!customerName) errors.push("Customer name is empty.");
   if ((type === "AEON" || type === "JCL" || type === "CHAILEASE") && !agreementNo) errors.push("Agreement No. / Case ID No. is empty on the order.");
@@ -307,10 +332,10 @@ export async function buildInvoice({ order, products, invoiceNo }) {
   };
   itemRow(1, mainDesc, price, serial || "");
   let hadSerial = !!serial;
-  if (giftDesc) {
+  gifts.forEach((g, gi) => {
     y += hadSerial ? 15 : 2;
-    hadSerial = itemRow(2, giftDesc, 0, giftSerial);
-  }
+    hadSerial = itemRow(2 + gi, g.desc, 0, giftSerials[gi] || "");
+  });
   if (!hadSerial) y -= 0; // no serial line printed — block starts right after
 
   /* ── description extras (Arial 10, value column) ── */
