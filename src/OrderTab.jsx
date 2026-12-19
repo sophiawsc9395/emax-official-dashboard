@@ -1,5 +1,5 @@
 import {useState,useEffect,useRef,useMemo,useCallback,memo,Fragment} from "react";
-import {listOrders,getCachedOrders,getOrderHistory,getHistoryForOrders,getOrder,reconcile,deleteOrder as apiDeleteOrder,deleteOrders as apiDeleteOrders,uploadOrderFile,signOrderFiles,signFileUrl,updateHistoryRow,deleteHistoryRow} from "./storage/ordersApi.js";
+import {listOrders,getCachedOrders,getOrderHistory,getHistoryForOrders,getOrder,reconcile,deleteOrder as apiDeleteOrder,deleteOrders as apiDeleteOrders,uploadOrderFile,signOrderFiles,signFileUrl,updateHistoryRow,deleteHistoryRow,listCollectionProofs} from "./storage/ordersApi.js";
 import {supabase,loadData,saveData} from "./storage/index.js";
 import {resolveEditorRole} from "./auth/orderRoles.js";
 import * as XLSX from "xlsx";
@@ -95,6 +95,69 @@ const checklistItemsFor=merchant=>merchant==="JCL"?JCL_CHECKLIST_ITEMS:AEON_CHEC
 // every merchant; merged in only for Chailease orders via needsFilesFor().
 const CHAILEASE_EXTRA_FILES=[{key:"jomAuroEMandate",label:"Jom Auto (E-Mandate) Screenshot"}];
 // Sophia-only, Chailease orders: one ZIP with the Phone Collection Proofs + Jom Auto (E-Mandate) screenshot of a timeline entry.
+/** Sophia only: one Phone Collection Proof per order, all zipped. Optional merchant + collection-date filters. */
+function BulkProofsButton(){
+  const [open,setOpen]=useState(false);
+  const [merchant,setMerchant]=useState("");
+  const [from,setFrom]=useState("");
+  const [to,setTo]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [msg,setMsg]=useState("");
+  const go=async()=>{
+    setBusy(true);setMsg("Finding proofs…");
+    try{
+      const list=await listCollectionProofs({from,to,merchant});
+      if(!list.length){setMsg("No phone collection proofs found for this selection.");setBusy(false);return;}
+      const JSZip=(await import("jszip")).default;
+      const zip=new JSZip();const used=new Set();let done=0,failed=0;
+      const safe=t=>String(t||"").replace(/[\\/:*?"<>|\s]+/g,"_").replace(/^_+|_+$/g,"").slice(0,60);
+      const queue=[...list];
+      const worker=async()=>{
+        while(queue.length){
+          const it=queue.shift();
+          try{
+            const r=await fetch(it.url);if(!r.ok)throw new Error("x");
+            const ext=(String(it.name).match(/\.[A-Za-z0-9]+$/)||[".jpg"])[0];
+            let n=`${safe(it.customer)||"customer"}_${safe(it.invoiceNo||it.orderId)}${ext}`;
+            while(used.has(n))n="_"+n;used.add(n);
+            zip.file(n,await r.blob());
+          }catch{failed++;}
+          done++;setMsg(`Downloading ${done} / ${list.length}…`);
+        }
+      };
+      await Promise.all([worker(),worker(),worker(),worker()]);
+      setMsg("Making the ZIP…");
+      const blob=await zip.generateAsync({type:"blob"});
+      const a=document.createElement("a");a.href=URL.createObjectURL(blob);
+      a.download=`Phone-Collection-Proofs${merchant?"_"+merchant:""}${from?"_from-"+from:""}${to?"_to-"+to:""}.zip`;
+      document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+      setMsg(`Done — ${list.length-failed} proof(s) in the ZIP${failed?`, ${failed} could not be downloaded`:""}. Check your Downloads folder.`);
+    }catch(e){console.error(e);setMsg("Could not build the ZIP. Please try again.");}
+    setBusy(false);
+  };
+  const inp={height:34,padding:"0 8px",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12.5,background:"#fff"};
+  return<>
+    <button onClick={()=>{setOpen(true);setMsg("");}} style={{display:"inline-flex",alignItems:"center",gap:6,height:36,padding:"0 14px",borderRadius:9,fontSize:12.5,fontWeight:700,border:`1px solid ${C.border}`,background:"#fff",color:C.navy,cursor:"pointer"}}>Collection Proofs ZIP</button>
+    {open&&<div onClick={()=>!busy&&setOpen(false)} style={{position:"fixed",inset:0,background:"rgba(10,22,40,.5)",zIndex:400,display:"flex",alignItems:"center",justifyContent:"center",padding:16}}>
+      <div onClick={e=>e.stopPropagation()} style={{background:"#fff",borderRadius:14,width:"min(440px,100%)",padding:"18px 20px"}}>
+        <div style={{fontSize:16,fontWeight:800,color:C.navy,marginBottom:2}}>Download Phone Collection Proofs</div>
+        <div style={{fontSize:12,color:C.textMid,marginBottom:12}}>One proof photo from every customer's order, in one ZIP. Each file is named after the customer and invoice number.</div>
+        <div style={{display:"grid",gap:8,marginBottom:10}}>
+          <label style={{fontSize:11,fontWeight:700,color:C.textMid}}>Merchant<select value={merchant} onChange={e=>setMerchant(e.target.value)} style={{...inp,width:"100%",display:"block",marginTop:3}}><option value="">All merchants</option><option>Aeon</option><option>JCL</option><option>Chailease</option><option>Cash</option></select></label>
+          <div style={{display:"flex",gap:8}}>
+            <label style={{flex:1,fontSize:11,fontWeight:700,color:C.textMid}}>Collected from<input type="date" value={from} onChange={e=>setFrom(e.target.value)} style={{...inp,width:"100%",boxSizing:"border-box",display:"block",marginTop:3}}/></label>
+            <label style={{flex:1,fontSize:11,fontWeight:700,color:C.textMid}}>to<input type="date" value={to} onChange={e=>setTo(e.target.value)} style={{...inp,width:"100%",boxSizing:"border-box",display:"block",marginTop:3}}/></label>
+          </div>
+        </div>
+        {msg&&<div style={{fontSize:12,color:msg.startsWith("Done")?"#15803D":C.textMid,fontWeight:600,marginBottom:10}}>{msg}</div>}
+        <div style={{display:"flex",gap:8,justifyContent:"flex-end"}}>
+          <button onClick={()=>setOpen(false)} disabled={busy} style={{height:34,padding:"0 14px",borderRadius:8,border:`1px solid ${C.border}`,background:"#fff",fontSize:12.5,fontWeight:600,cursor:"pointer"}}>Close</button>
+          <button onClick={go} disabled={busy} style={{height:34,padding:"0 16px",borderRadius:8,border:"none",background:C.navy,color:"#fff",fontSize:12.5,fontWeight:700,cursor:busy?"wait":"pointer"}}>{busy?"Working…":"Download ZIP"}</button>
+        </div>
+      </div>
+    </div>}
+  </>;
+}
 function CollectionZipButton({files,order}){
   const [busy,setBusy]=useState(false);
   const list=[];
@@ -4035,6 +4098,7 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
             </div>}
           </div>}
           {isSophia&&<InvoiceSettingsButton email={email}/>}
+          {isSophia&&<BulkProofsButton/>}
           {(isSuperAdminOrder||!isAdmin)&&!isReadOnly&&<button onClick={()=>{setEditOrder(null);nav("form");}} style={{display:"inline-flex",alignItems:"center",gap:8,height:36,padding:"0 16px",borderRadius:9,fontSize:12.5,fontWeight:700,fontFamily:"inherit",cursor:"pointer",border:"none",background:`linear-gradient(135deg,${C.navy},${C.navyLight})`,color:"#fff",boxShadow:"0 2px 8px rgba(10,22,40,.3)",whiteSpace:"nowrap"}}>{Ic.plus} New Order</button>}
         </div>;
       })()}

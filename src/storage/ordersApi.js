@@ -452,3 +452,48 @@ export async function deleteOrders(ids) {
   if (error) { console.error("deleteOrders error:", error); return { ok: false, error }; }
   return { ok: true };
 }
+
+/**
+ * One Phone Collection Proof per order, for the bulk "Collection Proofs ZIP".
+ * Reads the Customer Collection (step 8) history rows, takes the first proof file of the latest such entry
+ * per order, joins the order header (customer, merchant, branch, invoice no.) and signs every file in one batch.
+ */
+export async function listCollectionProofs({ from = "", to = "", merchant = "" } = {}) {
+  const rows = [];
+  for (let off = 0; ; off += 1000) {
+    const { data, error } = await supabase.from(HISTORY_TABLE).select("id,order_id,step,date,data").eq("step", 8).order("id", { ascending: true }).range(off, off + 999);
+    if (error) { console.error("listCollectionProofs history error:", error); throw error; }
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  const byOrder = new Map();
+  for (const r of rows) {
+    const cp = r.data?.files?.collectionProof;
+    const f = (Array.isArray(cp) ? cp : cp ? [cp] : []).find(x => x && x.path);
+    if (!f) continue;
+    byOrder.set(String(r.order_id), { file: f, date: r.date || "" });
+  }
+  const ids = [...byOrder.keys()];
+  const orders = new Map();
+  for (let i = 0; i < ids.length; i += 150) {
+    const { data, error } = await supabase.from(ORDERS_TABLE).select("*").in("id", ids.slice(i, i + 150));
+    if (error) { console.error("listCollectionProofs orders error:", error); throw error; }
+    (data || []).forEach(r => orders.set(String(r.id), rowToOrder(r)));
+  }
+  const out = [];
+  for (const [id, { file, date }] of byOrder) {
+    const o = orders.get(id); if (!o || o.cancelled) continue;
+    if (from && date && date < from) continue;
+    if (to && date && date > to) continue;
+    const m = o.orderType === "cash" ? "Cash" : (o.merchant || "");
+    if (merchant && m !== merchant) continue;
+    out.push({ orderId: id, customer: o.billingData?.customerFullName || o.customerName || "", invoiceNo: o.invoiceNo || "", merchant: m, branch: o.branch || "", date, name: file.name || "proof", path: file.path });
+  }
+  const urls = new Map();
+  const paths = [...new Set(out.map(x => x.path))];
+  for (let i = 0; i < paths.length; i += 200) {
+    const { data } = await supabase.storage.from(BUCKET).createSignedUrls(paths.slice(i, i + 200), 3600);
+    (data || []).forEach((r, k) => { if (r?.signedUrl) urls.set(paths[i + k], r.signedUrl); });
+  }
+  return out.map(x => ({ ...x, url: urls.get(x.path) || null })).filter(x => x.url).sort((a, b) => (a.date < b.date ? 1 : -1));
+}
