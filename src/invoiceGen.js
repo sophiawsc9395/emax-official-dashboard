@@ -259,7 +259,12 @@ export async function buildInvoice({ order, products, invoiceNo }) {
   const deposit = num(liveVal(order, bd, "deposit"));
   const monthly = num(liveVal(order, bd, "monthlyInstallment"));
   const serial = String(bd.imeiSerial || "").trim();
-  const giftSerials = gifts.length && !isNA(bd.freeGiftSerialNo) ? splitMulti(bd.freeGiftSerialNo) : [];
+  // A serial can itself contain "/" or spaces (e.g. "73670/CEAGDF6SP35247"), so with ONE gift the whole text is its serial.
+  // With several gifts, serials are split only on & , + ; or new lines.
+  const rawGiftSerial = String(bd.freeGiftSerialNo || "").trim();
+  const giftSerials = gifts.length && !isNA(rawGiftSerial)
+    ? (gifts.length > 1 ? rawGiftSerial.split(/\s*(?:&|,|\+|;|\n)\s*/).map(x => x.trim()).filter(Boolean) : [rawGiftSerial])
+    : [];
   if (gifts.length > 1 && giftSerials.length === 1 && String(bd.freeGiftSerialNo).trim() !== "") warnings.push("Several free gifts but only one Free Gift Serial No. — it is printed under the first gift.");
 
   if (!customerName) errors.push("Customer name is empty.");
