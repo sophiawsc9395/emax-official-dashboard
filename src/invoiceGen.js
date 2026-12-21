@@ -205,7 +205,18 @@ function liveVal(order, bd, k) {
 /**
  * @returns {Promise<{ok:boolean, errors:string[], warnings:string[], type, invoiceNo, ops, copyBlock, total}>}
  */
-export async function buildInvoice({ order, products, invoiceNo, ignoreItemMissing = false }) {
+/** Rebuilds the main item description from a posted invoice's drawing ops (item 1 text lines in the Description column). */
+export function itemDescFromOps(ops) {
+  const out = []; let on = false;
+  for (const o of ops || []) {
+    if (o.k !== "t") continue;
+    if (!on) { if (o.t === "1." && Math.abs(o.x - 50.9) < 0.5) on = true; continue; }
+    if (Math.abs(o.x - 50.9) < 0.5 && /^\d+\.$/.test(o.t)) break;
+    if (Math.abs(o.x - 100.1) < 0.5) { if (/^Serial No\.:/.test(o.t)) break; out.push(o.t); }
+  }
+  return out.join(" ").trim();
+}
+export async function buildInvoice({ order, products, invoiceNo, ignoreItemMissing = false, fallbackDesc = "" }) {
   const errors = [], warnings = [];
   let itemMissing = false;
   const bd = order.billingData;
@@ -218,8 +229,8 @@ export async function buildInvoice({ order, products, invoiceNo, ignoreItemMissi
   const itemCode = String(bd.itemCode || "").trim();
   let mainDesc = itemCode ? lookupItem(items, itemCode) : null;
   if (!itemCode) errors.push("Item Code is empty in the Billing Request.");
-  else if (!mainDesc && ignoreItemMissing) { mainDesc = itemCode.toUpperCase(); warnings.push(`Item code "${itemCode}" is not in the Product List — ignored. The item code is printed as the description.`); }
-  else if (!mainDesc) { itemMissing = true; errors.push(`Item code "${itemCode}" not found in the Product List (${Object.keys(items).length.toLocaleString()} items, uploaded ${products?.uploadedAt ? new Date(products.uploadedAt).toLocaleDateString("en-GB") : "never"}).${similarCodes(items, itemCode).length ? " Similar codes: " + similarCodes(items, itemCode).join(", ") + "." : " No similar code either — check the code typed in the Billing Request, or that the item exists in the AutoCount export."}`)); }
+  else if (!mainDesc && ignoreItemMissing) { mainDesc = fallbackDesc || itemCode.toUpperCase(); warnings.push(`Item code "${itemCode}" is not in the Product List — ignored. ${fallbackDesc ? "The description is kept from the previously posted invoice." : "The item code is printed as the description."}`); }
+  else if (!mainDesc) { itemMissing = true; errors.push(`Item code "${itemCode}" not found in the Product List (${Object.keys(items).length.toLocaleString()} items, uploaded ${products?.uploadedAt ? new Date(products.uploadedAt).toLocaleDateString("en-GB") : "never"}).${similarCodes(items, itemCode).length ? " Similar codes: " + similarCodes(items, itemCode).join(", ") + "." : " No similar code either — check the code typed in the Billing Request, or that the item exists in the AutoCount export."}`); }
 
   const isNA = v => /^(n\/?a|nil|none|no|-+|—|0)?$/i.test(String(v || "").trim());
   const rawGiftCode = String(bd.freeGiftItemCode || "").trim();

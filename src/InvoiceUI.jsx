@@ -11,7 +11,7 @@ import { genSchedule } from "./RTOTab.jsx";
 import {
   SOPHIA_EMAIL, INVOICE_CHANGED_EVENT, SOPHIA_TODO_KEY,
   buildInvoice, withInvoiceNo, renderInvoicePdf, pdfFileFor, invoiceFileName, qrModules,
-  loadProducts, saveProducts, lookupItem, parseProductExcel,
+  loadProducts, saveProducts, lookupItem, itemDescFromOps, parseProductExcel,
   loadInvoiceSettings, saveInvoiceSettings, allocateInvoiceNumber, releaseInvoiceNumber,
   loadSophiaTodos, mutateSophiaTodos, autoCancelStalePending, invoiceNoFor, yyMMOf, invoiceTypeOf,
 } from "./invoiceGen.js";
@@ -155,7 +155,7 @@ export function InvoiceSplit({ order, onUpdate, children }) {
   useEffect(() => {
     if (!products || !settings) return;
     let dead = false;
-    buildInvoice({ order, products, invoiceNo: peekNo, ignoreItemMissing: ignoreItem }).then(r => { if (!dead) setLive(r); }).catch(e => { if (!dead) setLive({ ok: false, errors: [String(e.message || e)], warnings: [] }); });
+    buildInvoice({ order, products, invoiceNo: peekNo, ignoreItemMissing: ignoreItem, fallbackDesc: snap ? itemDescFromOps(snap.ops) : "" }).then(r => { if (!dead) setLive(r); }).catch(e => { if (!dead) setLive({ ok: false, errors: [String(e.message || e)], warnings: [] }); });
     return () => { dead = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depKey, !!products, !!settings]);
@@ -236,9 +236,9 @@ export function InvoiceSplit({ order, onUpdate, children }) {
       <div style={{ marginTop: 4, color: C.textMid }}>Fix the details (Edit invoice details / Edit Order), then post the corrected invoice.</div>
     </div>}
     {live && !live.ok && !snap && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#7F1D1D" }}>
-      <b>Cannot generate yet:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>{live.itemMissing && <div style={{ marginTop: 6 }}><button onClick={() => setIgnoreItem(true)} style={{ ...ghost, padding: "5px 12px", fontSize: 11.5, fontWeight: 700 }}>Ignore item code error</button><span style={{ fontSize: 11, color: C.textMid, marginLeft: 8 }}>prints the item code as the description</span></div>}</div>}
+      <b>Cannot generate yet:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>{live.itemMissing && <div style={{ marginTop: 6 }}><button onClick={() => setIgnoreItem(true)} style={{ ...ghost, padding: "5px 12px", fontSize: 11.5, fontWeight: 700 }}>Ignore item code error</button><span style={{ fontSize: 11, color: C.textMid, marginLeft: 8 }}>keeps the description from the previously posted invoice</span></div>}</div>}
     {live && !live.ok && snap && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#7F1D1D" }}>
-      <b>Current details cannot make a new invoice:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>{live.itemMissing && <div style={{ marginTop: 6 }}><button onClick={() => setIgnoreItem(true)} style={{ ...ghost, padding: "5px 12px", fontSize: 11.5, fontWeight: 700 }}>Ignore item code error</button><span style={{ fontSize: 11, color: C.textMid, marginLeft: 8 }}>prints the item code as the description</span></div>}</div>}
+      <b>Current details cannot make a new invoice:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>{live.itemMissing && <div style={{ marginTop: 6 }}><button onClick={() => setIgnoreItem(true)} style={{ ...ghost, padding: "5px 12px", fontSize: 11.5, fontWeight: 700 }}>Ignore item code error</button><span style={{ fontSize: 11, color: C.textMid, marginLeft: 8 }}>keeps the description from the previously posted invoice</span></div>}</div>}
     {live?.ok && live.warnings.length > 0 && <div style={{ background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#78350F" }}>{live.warnings.map((w, i) => <div key={i}>• {w}</div>)}</div>}
     {!posted && settings && !settings.numbering?.[yyMM] && <div style={{ fontSize: 11, color: C.amber, marginBottom: 6 }}>No number set for {yyMM} in Invoice Settings — starting at 00001.</div>}
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
@@ -700,7 +700,7 @@ function OpenBillModal({ task, branchMeta, onClose, onDone }) {
         if (o.invoiceNo && o.invoiceNo !== task.invoiceNo) mutateSophiaTodos(list => list.map(x => x.id === task.id ? { ...x, invoiceNo: o.invoiceNo } : x)).catch(() => {});
         const bd = o.billingData || {};
         let inv = await buildInvoice({ order: o, products, invoiceNo: o.invoiceNo || task.invoiceNo });
-        if (!inv.ok && inv.itemMissing) inv = await buildInvoice({ order: o, products, invoiceNo: o.invoiceNo || task.invoiceNo, ignoreItemMissing: true });
+        if (!inv.ok && inv.itemMissing) inv = await buildInvoice({ order: o, products, invoiceNo: o.invoiceNo || task.invoiceNo, ignoreItemMissing: true, fallbackDesc: latestSnapshot(o) ? itemDescFromOps(latestSnapshot(o).ops) : "" });
         const d = String(bd.billingDate || "").split("-");
         const price = inv.ok ? inv.total : (parseFloat(bd.cashPriceOnListing) || parseFloat(o.retailPrice) || 0);
         const r = [
