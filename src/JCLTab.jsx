@@ -415,7 +415,7 @@ const TIMES=["Morning","Noon","Evening","Anytime"];
 const RELATIONS=["Spouse","Sibling","Parent"];
 
 const emptyApp=(branch="")=>({
-  branch,customerName:"",phoneModel:"",financePrice:"",tenure:"12",salesAgentId:"",salesAgentName:"",
+  branch,customerName:"",phoneModel:"",financePrice:"",rrp:"",tenure:"12",salesAgentId:"",salesAgentName:"",
   customerIC:"",race:"Malay",gender:"Male",residencyStatus:"Bumiputera",maritalStatus:"Single",housingStatus:"Own Property",
   customerHP:"",customerEmail:"",address:"",postcode:"",city:"",lengthOfStay:"",bestTimeContact:"Anytime",
   bankName:"",bankAccountType:"Savings",bankAccountHolderName:"",bankAccountNumber:"",
@@ -439,7 +439,7 @@ function ApplicationForm({branchMeta,userBranch,isAdmin,srList,editingApp,onSave
   const branchSRs=(srList||[]).filter(s=>s.branch===formBranch);
 
   const required=[
-    "branch","customerName","phoneModel","financePrice","tenure","salesAgentId",
+    "branch","customerName","phoneModel","rrp","financePrice","tenure","salesAgentId",
     "customerIC","race","gender","residencyStatus","maritalStatus","housingStatus",
     "customerHP","customerEmail","address","postcode","city","lengthOfStay","bestTimeContact",
     "bankName","bankAccountType","bankAccountHolderName","bankAccountNumber",
@@ -498,7 +498,7 @@ function ApplicationForm({branchMeta,userBranch,isAdmin,srList,editingApp,onSave
       // application, ready for Submit to JCL again.
       const hadPendingAmendment=editingApp?.amendmentRequestedDate&&!editingApp?.amendmentRespondedDate;
       const app={
-        ...base,id,...f,financePrice:parseFloat(f.financePrice)||0,...uploadedDocs,
+        ...base,id,...f,financePrice:parseFloat(f.financePrice)||0,rrp:parseFloat(f.rrp)||0,...uploadedDocs,
         ...(hadPendingAmendment?{amendmentRespondedDate:nowDate()}:{}),
         history:editingApp?[...(editingApp.history||[]),{step:editingApp.step,date:nowDate(),time:nowTime(),note:hadPendingAmendment?"Application corrected and resubmitted":"Application details edited"}]:base.history,
       };
@@ -525,7 +525,9 @@ function ApplicationForm({branchMeta,userBranch,isAdmin,srList,editingApp,onSave
       {!isAdmin&&<div><L>Branch</L><I value={branchMeta[userBranch]?.name||userBranch} disabled/></div>}
       <div><L req>Customer Name</L><I value={f.customerName} onChange={e=>set("customerName",e.target.value)} placeholder="e.g. Ahmad bin Ali"/></div>
       <div><L req>Phone Model / Item</L><I value={f.phoneModel} onChange={e=>set("phoneModel",e.target.value)} placeholder="e.g. iPhone 17 Pro 256GB"/></div>
+      <div><L req>RRP of Device (RM)</L><I type="number" step="0.01" value={f.rrp||""} onChange={e=>set("rrp",e.target.value)} placeholder="0.00"/></div>
       <div><L req>Finance Price (RM)</L><I type="number" step="0.01" value={f.financePrice} onChange={e=>set("financePrice",e.target.value)} placeholder="0.00"/></div>
+      <div><L>Mark Up (RM)</L><div style={{padding:"9px 11px",border:`1px solid ${C.border}`,borderRadius:8,background:C.surface,fontSize:13,fontWeight:700,color:(parseFloat(f.financePrice)||0)-(parseFloat(f.rrp)||0)<0?"#DC2626":C.text}}>{f.rrp!==""&&f.rrp!=null&&f.financePrice!==""?((parseFloat(f.financePrice)||0)-(parseFloat(f.rrp)||0)).toLocaleString("en-MY",{minimumFractionDigits:2,maximumFractionDigits:2}):"—"}</div><div style={{fontSize:10,color:C.textLight,marginTop:3}}>Finance Price − RRP (auto)</div></div>
       <div><L req>CCM Device Tenure</L><SEL value={f.tenure} onChange={e=>set("tenure",e.target.value)}><option value="12">12 Months</option><option value="24">24 Months</option><option value="36">36 Months</option></SEL></div>
       <div><L req>Sales Agent</L>{branchSRs.length>0
         ?<SEL value={f.salesAgentId} onChange={e=>{const sr=branchSRs.find(s=>s.id===e.target.value);set("salesAgentId",e.target.value);set("salesAgentName",sr?.canon||"");}} disabled={!formBranch}><option value="">— Select SR —</option>{branchSRs.map(s=><option key={s.id} value={s.id}>{s.canon} ({s.id})</option>)}</SEL>
@@ -964,7 +966,9 @@ function ApplicationDetail({app,branchMeta,isAdmin,canEditDelete,canDelete,onBac
       <DetailSecHdr>Application &amp; Device</DetailSecHdr>
       <Grid>
         <InfoCell label="Phone Model / Item" value={app.phoneModel}/>
+        {app.rrp>0&&<InfoCell label="RRP of Device" value={fRM(app.rrp)}/>}
         <InfoCell label="Finance Price" value={fRM(app.financePrice)}/>
+        {app.rrp>0&&<InfoCell label="Mark Up" value={fRM((parseFloat(app.financePrice)||0)-(parseFloat(app.rrp)||0))}/>}
         <InfoCell label="Tenure" value={`${app.tenure} Months`}/>
         <InfoCell label="Sales Agent" value={app.salesAgentName?`${app.salesAgentName} (${app.salesAgentId})`:app.salesAgentId}/>
       </Grid>
@@ -1319,7 +1323,7 @@ export default function JCLTab({branchMeta,isAdmin,userBranch,srList=[],email=nu
       phoneModel:app.phoneModel,customerName:app.customerName,customerIC:app.customerIC,
       customerHP:app.customerHP,customerEmail:app.customerEmail,customerAddress:app.address,
       customerPostCode:app.postcode,customerCity:app.city,
-      financePrice:app.financePrice,salesAgentId:app.salesAgentId,salesAgentName:app.salesAgentName,
+      financePrice:app.financePrice,rrp:app.rrp||undefined,salesAgentId:app.salesAgentId,salesAgentName:app.salesAgentName,
       agreementNumber,aeonApprovalDate:app.merchantApprovalDate,
       agreementFee:app.agreementFee,stampingFee:app.stampingFee,deposit:app.deposit,
       monthlyInstallment:app.monthlyInstallment,tenure:app.tenure,jclDocuments:app.jclDocuments,
