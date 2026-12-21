@@ -1052,6 +1052,26 @@ function PhoneModelField({order,onUpdate}){
   </div>;
 }
 
+/** CCM Tenure with an Edit link — Sophia and Boon Theng only (Aeon / JCL / Chailease orders). */
+function TenureField({order,onUpdate}){
+  const [editing,setEditing]=useState(false);
+  const [val,setVal]=useState(String(order.tenure||"12"));
+  const [saving,setSaving]=useState(false);
+  const save=async()=>{
+    if(String(val)===String(order.tenure)){setEditing(false);return;}
+    setSaving(true);
+    await onUpdate({...order,tenure:String(val)});
+    setSaving(false);setEditing(false);
+  };
+  if(!editing)return<button onClick={()=>{setVal(String(order.tenure||"12"));setEditing(true);}} style={{fontSize:10,color:C.blue,background:"none",border:"none",cursor:"pointer",fontFamily:"Inter,sans-serif",textDecoration:"underline",padding:0,marginLeft:6}}>Edit</button>;
+  const opts=[...new Set(["12","18","24","36",String(order.tenure||"")].filter(Boolean))].sort((a,b)=>a-b);
+  return<span style={{display:"inline-flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>
+    <select value={val} onChange={e=>setVal(e.target.value)} style={{padding:"4px 8px",border:`1.5px solid ${C.border}`,borderRadius:7,fontSize:12,fontFamily:"Inter,sans-serif"}}>{opts.map(t=><option key={t} value={t}>{t} Months</option>)}</select>
+    <button onClick={save} disabled={saving} style={{fontSize:11,fontWeight:700,color:"#fff",background:C.blue,border:"none",borderRadius:7,padding:"5px 10px",cursor:saving?"wait":"pointer",fontFamily:"Inter,sans-serif"}}>{saving?"Saving…":"Save"}</button>
+    <button onClick={()=>setEditing(false)} style={{fontSize:11,color:C.textLight,background:"none",border:"none",cursor:"pointer",fontFamily:"Inter,sans-serif"}}>Cancel</button>
+  </span>;
+}
+
 function ActualPriceField({order,onUpdate}){
   const [editing,setEditing]=useState(false);
   const [val,setVal]=useState(order.actualPrice||"");
@@ -2222,6 +2242,7 @@ function OrderDetail({order,branchMeta,onUpdate,onEdit,onDelete,onBack,isAdmin,a
   // while the order is still at step 2 (Ordered) — see the inline editor in
   // the Order Information panel below. Unlike tracking number, this DOES
   // still include the branch/manager viewer.
+  const canEditTenure=["sophiawsc9395@gmail.com","boontheng2004@gmail.com"].includes((email||"").toLowerCase())&&order.orderType!=="cash"&&["Aeon","JCL","Chailease"].includes(order.merchant);
   const canEditPhoneModelAtOrdered = isTrueSuperAdmin || (!isAdmin&&!!userBranch) || (isAdmin&&!!orderPermissions&&canAdminStockOrder) || canAdminBilling;
   // What's actually about to be acted on is the NEXT pending step — that's
   // the one that matters here, not the current step. Checking both (as this
@@ -2323,9 +2344,9 @@ function OrderDetail({order,branchMeta,onUpdate,onEdit,onDelete,onBack,isAdmin,a
           <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>Device Name</div>
           {canEditPhoneModelAtOrdered&&order.step===2?<PhoneModelField order={order} onUpdate={onUpdate}/>:<div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{order.phoneModel||"—"}{everEditedFields.has("phoneModel")&&<FieldEditedTag field="phoneModel"/>}<FieldLog field="phoneModel"/><CopyBtn value={order.phoneModel}/></div>}
         </div>
-        {[["Customer Name",order.customerName,"customerName"],order.customerIC&&["Customer IC",order.customerIC,"customerIC"],order.customerHP&&["Customer HP",order.customerHP,"customerHP"],!isCash&&["Merchant",order.merchant,"merchant"],!isCash&&["Agreement No. / Case ID No.",order.agreementNumber,"agreementNumber"],!isCash&&["Merchant Approval Date",fDate(order.aeonApprovalDate),"aeonApprovalDate"],!isCash&&["Finance Price",fRM(order.financePrice),"financePrice"],!isCash&&order.tenure&&["CCM Tenure",`${order.tenure} Months`,"tenure"],!isCash&&["Agreement Fee",fRM(order.agreementFee),"agreementFee"],!isCash&&order.merchant!=="Chailease"&&["Stamping Fee",fRM(order.stampingFee),"stampingFee"],["Deposit",fRM(order.deposit),"deposit"],!isCash&&order.monthlyInstallment&&["Monthly Installment",fRM(order.monthlyInstallment),"monthlyInstallment"],isCash&&["Retail Price",fRM(order.retailPrice),"retailPrice"],order.depositPaymentDate&&["Deposit Date",fDate(order.depositPaymentDate),"depositPaymentDate"],order.invoiceNo&&["Invoice No.",order.invoiceNo,"invoiceNo"],order.pickUpBranch&&["Pick Up Branch",order.pickUpBranch,"pickUpBranch"],order.claimSentDate&&["Claim Sent",fDate(order.claimSentDate)],order.knockOffDate&&["Knock-off",fDate(order.knockOffDate)],order.knockOffAmount&&["Knock-off Amount",fRM(order.knockOffAmount)]].filter(Boolean).map(([l,v,k])=><div key={l} style={{padding:"7px 0",borderBottom:`1px solid ${C.border}`,minWidth:0}}>
+        {[["Customer Name",order.customerName,"customerName"],order.customerIC&&["Customer IC",order.customerIC,"customerIC"],order.customerHP&&["Customer HP",order.customerHP,"customerHP"],!isCash&&["Merchant",order.merchant,"merchant"],!isCash&&["Agreement No. / Case ID No.",order.agreementNumber,"agreementNumber"],!isCash&&["Merchant Approval Date",fDate(order.aeonApprovalDate),"aeonApprovalDate"],!isCash&&["Finance Price",fRM(order.financePrice),"financePrice"],!isCash&&(order.tenure||canEditTenure)&&["CCM Tenure",order.tenure?`${order.tenure} Months`:"","tenure"],!isCash&&["Agreement Fee",fRM(order.agreementFee),"agreementFee"],!isCash&&order.merchant!=="Chailease"&&["Stamping Fee",fRM(order.stampingFee),"stampingFee"],["Deposit",fRM(order.deposit),"deposit"],!isCash&&order.monthlyInstallment&&["Monthly Installment",fRM(order.monthlyInstallment),"monthlyInstallment"],isCash&&["Retail Price",fRM(order.retailPrice),"retailPrice"],order.depositPaymentDate&&["Deposit Date",fDate(order.depositPaymentDate),"depositPaymentDate"],order.invoiceNo&&["Invoice No.",order.invoiceNo,"invoiceNo"],order.pickUpBranch&&["Pick Up Branch",order.pickUpBranch,"pickUpBranch"],order.claimSentDate&&["Claim Sent",fDate(order.claimSentDate)],order.knockOffDate&&["Knock-off",fDate(order.knockOffDate)],order.knockOffAmount&&["Knock-off Amount",fRM(order.knockOffAmount)]].filter(Boolean).map(([l,v,k])=><div key={l} style={{padding:"7px 0",borderBottom:`1px solid ${C.border}`,minWidth:0}}>
           <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>{l}</div>
-          <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{v||"—"}{k&&everEditedFields.has(k)&&<FieldEditedTag field={k}/>}{k&&<FieldLog field={k}/>}<CopyBtn value={v}/></div>
+          <div className="oi-value" style={{fontSize:12,color:C.text,fontWeight:600}}>{v||"—"}{k&&everEditedFields.has(k)&&<FieldEditedTag field={k}/>}{k&&<FieldLog field={k}/>}<CopyBtn value={v}/>{k==="tenure"&&canEditTenure&&<TenureField order={order} onUpdate={onUpdate}/>}</div>
         </div>)}
         {isAdmin&&<div style={{padding:"7px 0",borderBottom:`1px solid ${C.border}`,minWidth:0}}>
           <div style={{fontSize:9,color:C.textLight,textTransform:"uppercase",letterSpacing:"0.05em",fontWeight:600,marginBottom:2}}>Actual Purchase Price</div>
