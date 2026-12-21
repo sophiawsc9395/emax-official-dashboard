@@ -363,10 +363,10 @@ export async function buildInvoice({ order, products, invoiceNo, ignoreItemMissi
   const copy = []; // same, for the AutoCount copy block
   const rm2 = n => "RM " + money(n);
   if (type === "AEON") {
-    lines.push(["AEON AGREEMENT NO.", agreementNo], null, ["PROCESSING FEE", rm2(PROCESSING_FEE.Aeon)], ["STAMPING FEE", rm2(stamping)]);
+    lines.push(["AEON AGREEMENT NO.", agreementNo], null, ...(deposit > 0 ? [["DEPOSIT", rm2(deposit)]] : []), ["PROCESSING FEE", rm2(PROCESSING_FEE.Aeon)], ["STAMPING FEE", rm2(stamping)]);
     if (monthly > 0) lines.push(["MONTHLY INSTALLMENT", rm2(monthly)]); // Aeon: printed on the invoice and in the copy block
   } else if (type === "JCL") {
-    lines.push(["CUSTOMER NAME", customerName], ["NRIC NO", String(bd.customerIC || "").replace(/-/g, "")], ["NO. HP", String(bd.customerHP || "")], null, ["CASE ID", agreementNo], null, ["PROCESSING FEE", rm2(PROCESSING_FEE.JCL)], ["STAMPING FEE", rm2(stamping)]);
+    lines.push(["CUSTOMER NAME", customerName], ["NRIC NO", String(bd.customerIC || "").replace(/-/g, "")], ["NO. HP", String(bd.customerHP || "")], null, ["CASE ID", agreementNo], null, ...(deposit > 0 ? [["DEPOSIT", rm2(deposit)]] : []), ["PROCESSING FEE", rm2(PROCESSING_FEE.JCL)], ["STAMPING FEE", rm2(stamping)]);
   } else if (type === "CHAILEASE") {
     lines.push({ raw: `CASE NUMBER: ${agreementNo}` }, null, { raw: `AGREEMENT FEE: RM ${CHAILEASE_AGREEMENT_FEE}` });
     if (deposit > 0) lines.push({ raw: `DEPOSIT: ${rm2(deposit)}` });
