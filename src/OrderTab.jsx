@@ -3773,6 +3773,8 @@ export default function OrderTab({branchMeta,isAdmin=true,userBranch=null,srList
       const lastInv=[...(hist||[])].reverse().find(h=>h.invoiceNo);
       const lastSnap=[...(hist||[])].reverse().find(h=>h.invoiceSnapshot);
       const fix={};
+      const lastBill=[...(hist||[])].reverse().find(h=>h.billingData);
+      if(lastBill&&!repairedHeader.billingData)fix.billingData=lastBill.billingData;
       if(lastInv&&!repairedHeader.invoiceNo)fix.invoiceNo=lastInv.invoiceNo;
       if(lastSnap&&!repairedHeader.invoiceGen)fix.invoiceGen={version:lastSnap.invoiceSnapshot.version||1,status:"pending",postedAt:`${lastSnap.date||""}T${lastSnap.time||"00:00"}`,postedBy:"sophiawsc9395@gmail.com"};
       if(Object.keys(fix).length){

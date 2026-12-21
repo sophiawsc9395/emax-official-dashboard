@@ -176,7 +176,22 @@ export async function listInvoiceActionOrders() {
   ]);
   const rows = [...(a.data || []), ...(b.data || [])];
   const seen = new Set();
-  return rows.filter(r => (seen.has(r.id) ? false : (seen.add(r.id), true))).map(rowToOrder);
+  const uniq = rows.filter(r => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+  // Self-heal: the Billing Request is written to the history first; if the order header save was lost, the header has no
+  // billingData and the order never reaches "Invoices to post". Rebuild it from the history entry and save it back.
+  const lost = uniq.filter(r => r.step === 6 && !r.data?.billingData);
+  if (lost.length) {
+    try {
+      const { data: hs } = await supabase.from(HISTORY_TABLE).select("order_id,id,data").in("order_id", lost.map(r => r.id)).eq("step", 6).order("id", { ascending: true });
+      for (const r of lost) {
+        const h = [...(hs || [])].reverse().find(x => String(x.order_id) === String(r.id) && x.data?.billingData);
+        if (!h) continue;
+        r.data = { ...(r.data || {}), billingData: h.data.billingData };
+        supabase.from(ORDERS_TABLE).update({ data: r.data }).eq("id", r.id).then(() => {}, () => {});
+      }
+    } catch (e) { console.error("listInvoiceActionOrders heal error:", e); }
+  }
+  return uniq.map(rowToOrder);
 }
 
 // Chailease orders sitting at step 9 = waiting for the "Chailease Portal Submission".
