@@ -205,8 +205,9 @@ function liveVal(order, bd, k) {
 /**
  * @returns {Promise<{ok:boolean, errors:string[], warnings:string[], type, invoiceNo, ops, copyBlock, total}>}
  */
-export async function buildInvoice({ order, products, invoiceNo }) {
+export async function buildInvoice({ order, products, invoiceNo, ignoreItemMissing = false }) {
   const errors = [], warnings = [];
+  let itemMissing = false;
   const bd = order.billingData;
   const type = invoiceTypeOf(order);
   if (!bd) errors.push("No Billing Request on this order yet.");
@@ -217,7 +218,8 @@ export async function buildInvoice({ order, products, invoiceNo }) {
   const itemCode = String(bd.itemCode || "").trim();
   let mainDesc = itemCode ? lookupItem(items, itemCode) : null;
   if (!itemCode) errors.push("Item Code is empty in the Billing Request.");
-  else if (!mainDesc) errors.push(`Item code "${itemCode}" not found in the Product List (${Object.keys(items).length.toLocaleString()} items, uploaded ${products?.uploadedAt ? new Date(products.uploadedAt).toLocaleDateString("en-GB") : "never"}).${similarCodes(items, itemCode).length ? " Similar codes: " + similarCodes(items, itemCode).join(", ") + "." : " No similar code either — check the code typed in the Billing Request, or that the item exists in the AutoCount export."}`);
+  else if (!mainDesc && ignoreItemMissing) { mainDesc = itemCode.toUpperCase(); warnings.push(`Item code "${itemCode}" is not in the Product List — ignored. The item code is printed as the description.`); }
+  else if (!mainDesc) { itemMissing = true; errors.push(`Item code "${itemCode}" not found in the Product List (${Object.keys(items).length.toLocaleString()} items, uploaded ${products?.uploadedAt ? new Date(products.uploadedAt).toLocaleDateString("en-GB") : "never"}).${similarCodes(items, itemCode).length ? " Similar codes: " + similarCodes(items, itemCode).join(", ") + "." : " No similar code either — check the code typed in the Billing Request, or that the item exists in the AutoCount export."}`)); }
 
   const isNA = v => /^(n\/?a|nil|none|no|-+|—|0)?$/i.test(String(v || "").trim());
   const rawGiftCode = String(bd.freeGiftItemCode || "").trim();
@@ -271,7 +273,7 @@ export async function buildInvoice({ order, products, invoiceNo }) {
   if ((type === "AEON" || type === "JCL" || type === "CHAILEASE") && !agreementNo) errors.push("Agreement No. / Case ID No. is empty on the order.");
   if (type === "JCL" && !bd.customerIC) warnings.push("Customer IC is empty (shown as NRIC NO on the JCL invoice).");
   if (!serial) warnings.push("IMEI / Serial No. is empty.");
-  if (errors.length) return { ok: false, errors, warnings };
+  if (errors.length) return { ok: false, errors, warnings, itemMissing };
 
   const measure = await makeMeasurer();
   const ops = [];

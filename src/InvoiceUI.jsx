@@ -105,18 +105,20 @@ const EDIT_FIELDS = [
   ["itemCode", "Item Code"], ["imeiSerial", "IMEI / Serial No."], ["freeGiftItemCode", "Free Gift Item Code"], ["freeGiftItemName", "Free Gift Item Name"],
   ["freeGiftSerialNo", "Free Gift Serial No."], ["cashPriceOnListing", "Cash Price on Listing (RM)"], ["billingDate", "Billing Date"],
 ];
+// These live on the order itself (not inside the Billing Request) — saved straight to the order.
+const ORDER_EDIT_FIELDS = [["monthlyInstallment", "Monthly Installment (RM)"], ["stampingFee", "Stamping Fee (RM)"], ["deposit", "Deposit (RM)"]];
 function EditDetailsModal({ order, onSave, onClose }) {
-  const [f, setF] = useState(() => Object.fromEntries(EDIT_FIELDS.map(([k]) => [k, order.billingData?.[k] ?? ""])));
+  const [f, setF] = useState(() => ({ ...Object.fromEntries(EDIT_FIELDS.map(([k]) => [k, order.billingData?.[k] ?? ""])), ...Object.fromEntries(ORDER_EDIT_FIELDS.map(([k]) => [k, order[k] ?? order.billingData?.[k] ?? ""])) }));
   const inp = { width: "100%", boxSizing: "border-box", padding: "8px 10px", border: `1.5px solid ${C.border}`, borderRadius: 8, fontSize: 13, fontFamily: "Inter,sans-serif" };
   return <div style={{ position: "fixed", inset: 0, background: "rgba(10,22,40,.5)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 14 }} onClick={onClose}>
     <div onClick={e => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, width: 560, maxWidth: "100%", maxHeight: "90vh", overflow: "auto" }}>
       <div style={{ background: C.navy, color: "#fff", padding: "14px 18px", fontWeight: 800, fontSize: 14 }}>Edit invoice details</div>
       <div style={{ padding: 16, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-        {EDIT_FIELDS.map(([k, l]) => <div key={k} style={["customerAddress"].includes(k) ? { gridColumn: "1/-1" } : {}}>
+        {[...EDIT_FIELDS, ...ORDER_EDIT_FIELDS].map(([k, l]) => <div key={k} style={["customerAddress"].includes(k) ? { gridColumn: "1/-1" } : {}}>
           <div style={{ fontSize: 10, fontWeight: 700, color: C.textLight, textTransform: "uppercase", marginBottom: 4 }}>{l}</div>
           <input style={inp} type={k === "billingDate" ? "date" : "text"} value={f[k]} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} />
         </div>)}
-        <div style={{ gridColumn: "1/-1", fontSize: 11, color: C.textLight }}>Agreement No. / Case ID, Stamping Fee, Deposit and Monthly Installment are changed with Edit Order, as before.</div>
+        <div style={{ gridColumn: "1/-1", fontSize: 11, color: C.textLight }}>Agreement No. / Case ID is changed with Edit Order.</div>
       </div>
       <div style={{ padding: "0 16px 16px", display: "flex", justifyContent: "flex-end", gap: 8 }}>
         <button style={ghost} onClick={onClose}>Cancel</button>
@@ -146,13 +148,14 @@ export function InvoiceSplit({ order, onUpdate, children }) {
   const yyMM = yyMMOf(order.billingData?.billingDate);
   const autoNo = (g || order.invoiceNo) ? order.invoiceNo : invoiceNoFor(yyMM, parseInt(settings?.numbering?.[yyMM], 10) || 1);
   // Sophia can type a different invoice number before posting (or when posting a corrected version).
+  const [ignoreItem, setIgnoreItem] = useState(false);
   const [customNo, setCustomNo] = useState("");
   const peekNo = customNo.trim() || autoNo;
-  const depKey = JSON.stringify([order.billingData, order.agreementNumber, order.stampingFee, order.deposit, order.monthlyInstallment, order.financePrice, order.merchant, order.orderType, order.customerName, peekNo, products?.uploadedAt]);
+  const depKey = JSON.stringify([order.billingData, order.agreementNumber, order.stampingFee, order.deposit, order.monthlyInstallment, order.financePrice, order.merchant, order.orderType, order.customerName, peekNo, products?.uploadedAt, ignoreItem]);
   useEffect(() => {
     if (!products || !settings) return;
     let dead = false;
-    buildInvoice({ order, products, invoiceNo: peekNo }).then(r => { if (!dead) setLive(r); }).catch(e => { if (!dead) setLive({ ok: false, errors: [String(e.message || e)], warnings: [] }); });
+    buildInvoice({ order, products, invoiceNo: peekNo, ignoreItemMissing: ignoreItem }).then(r => { if (!dead) setLive(r); }).catch(e => { if (!dead) setLive({ ok: false, errors: [String(e.message || e)], warnings: [] }); });
     return () => { dead = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depKey, !!products, !!settings]);
@@ -204,7 +207,9 @@ export function InvoiceSplit({ order, onUpdate, children }) {
 
   const saveDetails = async f => {
     setEditing(false);
-    await onUpdate({ ...order, billingData: { ...order.billingData, ...f }, history: order.history });
+    const top = {}; ORDER_EDIT_FIELDS.forEach(([k]) => { top[k] = f[k] === "" || f[k] == null ? "" : (parseFloat(f[k]) || 0); });
+    const bdf = { ...f }; ORDER_EDIT_FIELDS.forEach(([k]) => delete bdf[k]);
+    await onUpdate({ ...order, ...top, billingData: { ...order.billingData, ...bdf }, history: order.history });
   };
   const markDone = async () => { await mutateSophiaTodos(list => list.map(x => x.orderId === order.id ? { ...x, status: "done", doneAt: new Date().toISOString() } : x)); };
 
@@ -231,9 +236,9 @@ export function InvoiceSplit({ order, onUpdate, children }) {
       <div style={{ marginTop: 4, color: C.textMid }}>Fix the details (Edit invoice details / Edit Order), then post the corrected invoice.</div>
     </div>}
     {live && !live.ok && !snap && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#7F1D1D" }}>
-      <b>Cannot generate yet:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
+      <b>Cannot generate yet:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>{live.itemMissing && <div style={{ marginTop: 6 }}><button onClick={() => setIgnoreItem(true)} style={{ ...ghost, padding: "5px 12px", fontSize: 11.5, fontWeight: 700 }}>Ignore item code error</button><span style={{ fontSize: 11, color: C.textMid, marginLeft: 8 }}>prints the item code as the description</span></div>}</div>}
     {live && !live.ok && snap && <div style={{ background: "#FEF2F2", border: "1px solid #FECACA", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#7F1D1D" }}>
-      <b>Current details cannot make a new invoice:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
+      <b>Current details cannot make a new invoice:</b><ul style={{ margin: "4px 0 0 16px", padding: 0 }}>{live.errors.map((e, i) => <li key={i}>{e}</li>)}</ul>{live.itemMissing && <div style={{ marginTop: 6 }}><button onClick={() => setIgnoreItem(true)} style={{ ...ghost, padding: "5px 12px", fontSize: 11.5, fontWeight: 700 }}>Ignore item code error</button><span style={{ fontSize: 11, color: C.textMid, marginLeft: 8 }}>prints the item code as the description</span></div>}</div>}
     {live?.ok && live.warnings.length > 0 && <div style={{ background: "#FFFBEB", border: "1px solid #FDE68A", borderRadius: 8, padding: "8px 10px", fontSize: 12, marginBottom: 8, color: "#78350F" }}>{live.warnings.map((w, i) => <div key={i}>• {w}</div>)}</div>}
     {!posted && settings && !settings.numbering?.[yyMM] && <div style={{ fontSize: 11, color: C.amber, marginBottom: 6 }}>No number set for {yyMM} in Invoice Settings — starting at 00001.</div>}
     <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
@@ -694,7 +699,8 @@ function OpenBillModal({ task, branchMeta, onClose, onDone }) {
         if (!o) throw new Error("Order not found");
         if (o.invoiceNo && o.invoiceNo !== task.invoiceNo) mutateSophiaTodos(list => list.map(x => x.id === task.id ? { ...x, invoiceNo: o.invoiceNo } : x)).catch(() => {});
         const bd = o.billingData || {};
-        const inv = await buildInvoice({ order: o, products, invoiceNo: o.invoiceNo || task.invoiceNo });
+        let inv = await buildInvoice({ order: o, products, invoiceNo: o.invoiceNo || task.invoiceNo });
+        if (!inv.ok && inv.itemMissing) inv = await buildInvoice({ order: o, products, invoiceNo: o.invoiceNo || task.invoiceNo, ignoreItemMissing: true });
         const d = String(bd.billingDate || "").split("-");
         const price = inv.ok ? inv.total : (parseFloat(bd.cashPriceOnListing) || parseFloat(o.retailPrice) || 0);
         const r = [
